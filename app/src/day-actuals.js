@@ -1,6 +1,6 @@
 import { fetchDayActuals, fetchDayActualsRange } from './api/api.js';
 import { drawFlowsBarStackSigned } from './charts.js';
-import { aggregateRowsHourly, resolveFlowsResolution } from './plan-view.js';
+import { aggregateRowsHourly, dailyGridEnergyTotals, resolveFlowsResolution } from './plan-view.js';
 import { mountViewToggles, subscribeViewToggles } from './view-toggles.js';
 import { getPlan, subscribePlan } from './plan-store.js';
 
@@ -17,6 +17,10 @@ function setToggle(button, active) {
 function euro(cents) {
   if (cents == null || !Number.isFinite(Number(cents))) return '—';
   return new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR', minimumFractionDigits: 2 }).format(Number(cents) / 100);
+}
+function formatKWh(value) {
+  if (!Number.isFinite(value)) return '—';
+  return `${new Intl.NumberFormat('nl-NL', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value)} kWh`;
 }
 function setFinancialValue(element, cents) {
   if (!element) return;
@@ -235,6 +239,16 @@ export function initDayActuals(els) {
     const dayOffset = dayDifference(payload.dateKey, todayKey);
     updateNavigation();
     const rows = chartRows();
+    const energy = dailyGridEnergyTotals(rows, 15, payload.timeZone).find(day => day.date === payload.dateKey);
+    const hasEnergyData = dayOffset < 0
+      ? payload.rows.length > 0
+      : dayOffset === 0
+        ? payload.rows.length > 0 || (plan?.rows?.length ?? 0) > 0
+        : (plan?.rows?.length ?? 0) > 0;
+    if (els.dayGridImportActual) els.dayGridImportActual.textContent = hasEnergyData ? formatKWh(energy?.actualImportKWh ?? 0) : '—';
+    if (els.dayGridImportPlanned) els.dayGridImportPlanned.textContent = hasEnergyData ? formatKWh(energy?.plannedImportKWh ?? 0) : '—';
+    if (els.dayGridExportActual) els.dayGridExportActual.textContent = hasEnergyData ? formatKWh(energy?.actualExportKWh ?? 0) : '—';
+    if (els.dayGridExportPlanned) els.dayGridExportPlanned.textContent = hasEnergyData ? formatKWh(energy?.plannedExportKWh ?? 0) : '—';
     const resolution = resolveFlowsResolution(24);
     const visibleRows = resolution === '60' ? aggregateRowsHourly(rows, 15) : rows;
     toggles.update({ hasExtended: false, resolution });

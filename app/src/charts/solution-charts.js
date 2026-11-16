@@ -4,6 +4,7 @@ import {
 } from '../chart-tooltip.js';
 import { SOLUTION_COLORS, dim, toRGBA } from './colors.js';
 import { buildTimeAxisFromTimestamps, dsBar, getBaseOptions, getChartTheme, renderChart } from './core.js';
+import { localDateKey } from '../plan-view.js';
 import { makeEvArrivalPlugin, makeEvAwayBandPlugin, makeEvDeparturePlugin, makeEvTargetPlugin } from './ev-annotations.js';
 import {
   BUY_PRICE_STRIP_TICK_PADDING,
@@ -80,7 +81,68 @@ function makeFlowsTooltip(rows, flowSpecs, h, showNetRevenue = false, cumulative
   });
 }
 
-export function drawFlowsBarStackSigned(canvas, rows, stepSize_m = 15, rebalanceWindow = null, evSettings = null, showNetRevenue = false, nowMarker = null, { splitActualPlanned = false } = {}) {
+function makeDailyGridTotalsPlugin(rows, totals) {
+  if (!Array.isArray(totals) || !totals.length) return null;
+  const groups = new Map();
+  rows.forEach((row, index) => {
+    const date = localDateKey(row.timestampMs);
+    const group = groups.get(date) ?? { first: index, last: index };
+    group.last = index;
+    groups.set(date, group);
+  });
+  const items = totals.map(total => ({ ...total, range: groups.get(total.date) })).filter(item => item.range);
+  if (!items.length) return null;
+
+  return {
+    id: 'dailyGridEnergyTotals',
+    afterDraw(chart) {
+      const { ctx, chartArea, scales } = chart;
+      if (!chartArea || !scales.x) return;
+      const dark = document.documentElement.classList.contains('dark');
+      const theme = getChartTheme();
+      const cardHeight = 38;
+      const cardY = Math.max(2, chartArea.top - 42);
+      const pixel = index => scales.x.getPixelForValue(index);
+
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (const item of items) {
+        const { first, last } = item.range;
+        const firstX = pixel(first);
+        const lastX = pixel(last);
+        const left = first === 0 ? chartArea.left : (pixel(first - 1) + firstX) / 2;
+        const right = last === rows.length - 1 ? chartArea.right : (lastX + pixel(last + 1)) / 2;
+        const availableWidth = Math.max(0, right - left - 4);
+        const width = Math.min(132, availableWidth);
+        if (width < 28) continue;
+        const x = (left + right) / 2 - width / 2;
+        const compact = width < 88;
+        const tiny = width < 52;
+        const fontSize = tiny ? 7 : compact ? 8 : 9;
+        const importText = tiny ? `↓${item.importKWh.toFixed(1)}` : compact ? `↓ ${item.importKWh.toFixed(1)}` : `↓ Import ${item.importKWh.toFixed(1)} kWh`;
+        const exportText = tiny ? `↑${item.exportKWh.toFixed(1)}` : compact ? `↑ ${item.exportKWh.toFixed(1)}` : `↑ Export ${item.exportKWh.toFixed(1)} kWh`;
+
+        ctx.beginPath();
+        if (typeof ctx.roundRect === 'function') ctx.roundRect(x, cardY, width, cardHeight, 7);
+        else ctx.rect(x, cardY, width, cardHeight);
+        ctx.fillStyle = dark ? 'rgba(15, 23, 42, 0.96)' : 'rgba(255, 255, 255, 0.96)';
+        ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.45)' : 'rgba(100, 116, 139, 0.35)';
+        ctx.lineWidth = 1;
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.font = `600 ${fontSize}px sans-serif`;
+        ctx.fillStyle = dark ? 'rgba(226, 232, 240, 0.95)' : 'rgba(51, 65, 85, 0.95)';
+        ctx.fillText(importText, x + width / 2, cardY + 12, width - 6);
+        ctx.fillText(exportText, x + width / 2, cardY + 27, width - 6);
+      }
+      ctx.restore();
+    },
+  };
+}
+
+export function drawFlowsBarStackSigned(canvas, rows, stepSize_m = 15, rebalanceWindow = null, evSettings = null, showNetRevenue = false, nowMarker = null, { splitActualPlanned = false, dailyGridTotals = null } = {}) {
   const timestampsMs = rows.map(r => r.timestampMs);
   const axis = buildTimeAxisFromTimestamps(timestampsMs);
   const mobileChart = (canvas.clientWidth || canvas.width) <= 640;
@@ -201,6 +263,8 @@ export function drawFlowsBarStackSigned(canvas, rows, stepSize_m = 15, rebalance
   const plugins = rebalanceWindow
     ? [makeRebalancingPlugin(rebalanceWindow.startIdx, rebalanceWindow.endIdx)]
     : [];
+  const dailyGridTotalsPlugin = makeDailyGridTotalsPlugin(rows, dailyGridTotals);
+  if (dailyGridTotalsPlugin) plugins.push(dailyGridTotalsPlugin);
   const buyPriceStripPlugin = makeBuyPriceStripPlugin(rows);
   if (buyPriceStripPlugin) plugins.push(buyPriceStripPlugin);
   const negativeInjectionPlugin = makeNegativePriceInjectionPlugin(rows, h);
@@ -278,7 +342,7 @@ export function drawFlowsBarStackSigned(canvas, rows, stepSize_m = 15, rebalance
           callbacks: { title: axis.tooltipTitleCb },
         }
       },
-      layout: { padding: { bottom: 0 } },
+      layout: { padding: { top: dailyGridTotalsPlugin ? 42 : 0, bottom: 0 } },
       scales: {
         x: {
           ticks: { padding: BUY_PRICE_STRIP_TICK_PADDING, font: { size: axisTickFontSize } },

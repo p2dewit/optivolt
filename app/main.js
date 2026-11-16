@@ -38,8 +38,18 @@ async function refreshForecastAccuracy() {
     const updateBadge = (element, score) => {
       const value = element.querySelector(".forecast-accuracy-value");
       if (value) value.textContent = Number.isFinite(score?.scorePercent)
-        ? Math.round(score.scorePercent) + "%"
+        ? score.scorePercent.toFixed(1) + "%"
         : "—";
+      const worst = element.querySelector(".forecast-accuracy-worst");
+      if (worst) {
+        const date = score?.worstDailyDeliveryDay;
+        const dateLabel = date
+          ? new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`))
+          : null;
+        worst.textContent = Number.isFinite(score?.worstDailyWapePercent)
+          ? `Worst day error: ${score.worstDailyWapePercent.toFixed(1)}%${dateLabel ? ` · ${dateLabel}` : ""}`
+          : "Worst day error: —";
+      }
       element.dataset.days = String(score?.days || 0);
     };
     updateBadge(dayAheadElement, result);

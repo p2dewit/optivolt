@@ -18,7 +18,7 @@ import {
   updatePlanCostsUI,
   setPlanStrategyCalculating,
 } from "./state.js";
-import { resolvePlanView, storeViewRange, storeFlowsResolution } from "./plan-view.js";
+import { dailyGridEnergyTotals, localDateKey, resolvePlanView, storeViewRange, storeFlowsResolution } from "./plan-view.js";
 import {
   beginPlanRequest,
   getPlan,
@@ -368,15 +368,19 @@ export function createOptimizerController({
   function renderVisuals() {
     const planView = currentPlanView();
     updatePlanCostsUI(els, planView.rows, els.strategy?.value);
+    const cfg = getVizConfig();
+    const dailyGridTotals = dailyGridEnergyTotals(planView.rows, cfg.stepSize_m)
+      .filter(day => day.date !== localDateKey(Date.now()));
+    if (els.planDailyEnergySection) els.planDailyEnergySection.hidden = dailyGridTotals.length === 0;
     if (!planView.rows.length) return false;
     const { rows, chartRows, chartStepSize_m, chartRebalanceWindow } = planView;
-    const cfg = getVizConfig();
     const evSettings = getEvSettings();
 
     viewToggles.update(planView);
 
     deps.drawFlowsBarStackSigned(
       els.flows, chartRows, chartStepSize_m, chartRebalanceWindow, evSettings, els.showNetRevenue?.getAttribute("aria-pressed") === "true",
+      null, { dailyGridTotals },
     );
     deps.drawSocChart(els.soc, rows, cfg.stepSize_m, evSettings);
     deps.drawPricesStepLines(els.prices, rows, cfg.stepSize_m, getPlan().pricesKnownUntilMs);

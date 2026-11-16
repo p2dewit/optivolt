@@ -13,14 +13,23 @@ function renderForecastAccuracy(host, result) {
     host.append(paragraph);
   };
   const scoreLine = (label, score) => Number.isFinite(score?.scorePercent)
-    ? `${label}: ${Math.round(score.scorePercent)}% across ${score.days} complete delivery days (${score.slots} quarter-hours).`
+    ? `${label}: ${score.scorePercent.toFixed(1)}% across ${score.days} complete delivery days (${score.slots} quarter-hours).`
     : `${label}: no score yet. OptiVolt needs a complete forecast and actual price series for a delivery day.`;
+  const worstDayLine = (label, score) => {
+    if (!Number.isFinite(score?.worstDailyWapePercent)) return `${label} largest daily error: not available yet.`;
+    const date = score.worstDailyDeliveryDay
+      ? new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${score.worstDailyDeliveryDay}T00:00:00Z`))
+      : 'unknown date';
+    return `${label} largest daily error: ${score.worstDailyWapePercent.toFixed(1)}% WAPE on ${date}.`;
+  };
 
   add(scoreLine('DA reliability', result));
   add(scoreLine('2DA reliability', result?.twoDayAhead));
+  add(worstDayLine('DA', result));
+  add(worstDayLine('2DA', result?.twoDayAhead));
   add('For both scores, OptiVolt compares each forecast quarter-hour with the actual EPEX import price for the same interval. WAPE = 100% × sum of absolute errors / sum of absolute actual prices. Reliability = max(0%, 100% − WAPE). Higher is better; 100% means no measured deviation.');
   add('DA uses the forecast preserved before all day-ahead prices for the delivery day were received. For 2DA, OptiVolt freezes the latest complete forecast available on the Amsterdam calendar date two days before delivery. Each is compared with actual prices once the full delivery-day price series is available.');
-  add(`Each score uses up to its latest ${result?.windowDays || 30} complete delivery days; they are not necessarily consecutive. A score is neither a probability nor the percentage of quarter-hours predicted correctly. Small absolute prices can increase relative error.`);
+  add(`Each score uses up to its latest ${result?.windowDays || 30} complete delivery days; they are not necessarily consecutive. The largest daily error is the highest daily WAPE in that sample. A score is neither a probability nor the percentage of quarter-hours predicted correctly. Small absolute prices can increase relative error.`);
 }
 
 export function mountForecastAccuracyTooltip(anchors) {

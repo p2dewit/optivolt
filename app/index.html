@@ -152,6 +152,18 @@
         <div class="h-80 w-full chart-wrap" data-chart-empty="No realized GX data is available for today">
           <canvas id="actual-flows" class="h-full w-full"></canvas>
         </div>
+        <div class="daily-energy-summary grid grid-cols-2 gap-2 mt-3 mb-3" title="Totals follow the displayed flows: actual plus planned remainder for today, actual for past days, planned for tomorrow.">
+          <div class="total-plan-cost-tile">
+            <div class="stat-label mb-2">GRID IMPORT</div>
+            <div class="daily-energy-value-row"><span>Actual</span><strong id="day-grid-import-actual-kwh">—</strong></div>
+            <div class="daily-energy-value-row"><span>Planned</span><strong id="day-grid-import-planned-kwh">—</strong></div>
+          </div>
+          <div class="total-plan-cost-tile">
+            <div class="stat-label mb-2">GRID EXPORT</div>
+            <div class="daily-energy-value-row"><span>Actual</span><strong id="day-grid-export-actual-kwh">—</strong></div>
+            <div class="daily-energy-value-row"><span>Planned</span><strong id="day-grid-export-planned-kwh">—</strong></div>
+          </div>
+        </div>
         <div class="plan-result-grid grid grid-cols-4 gap-2 mt-4">
           <div class="total-plan-cost-tile"><div class="stat-label mb-2">REVENUE</div><div id="day-result-euro" class="total-plan-cost-value">—</div></div>
           <div class="total-plan-cost-tile"><div class="stat-label mb-2">IMPORT COST</div><div id="day-costs-euro" class="total-plan-cost-value">—</div></div>
@@ -172,6 +184,9 @@
             </div>
             <div id="optimizer-view-toggles" class="flex items-center gap-2"></div>
           </div>
+        </div>
+        <div id="plan-daily-energy-section" class="mb-1" hidden>
+          <div class="stat-label">DAILY GRID ENERGY · ↓ IMPORT · ↑ EXPORT (kWh)</div>
         </div>
         <div class="h-80 w-full chart-wrap" data-chart-empty="Run the optimizer to see results">
           <canvas id="flows" class="h-full w-full"></canvas>
@@ -408,12 +423,18 @@
           <h3 class="sidebar-label">Energy prices</h3>
           <div class="forecast-accuracy-stack">
             <div id="forecast-accuracy" class="forecast-accuracy" role="status" aria-live="polite">
-              <span class="forecast-accuracy-value">—</span>
-              <span class="forecast-accuracy-label">DA reliability · 30d</span>
+              <div class="forecast-accuracy-main">
+                <span class="forecast-accuracy-value">—</span>
+                <span class="forecast-accuracy-label">DA reliability · 30d</span>
+              </div>
+              <span class="forecast-accuracy-worst">Worst day error: —</span>
             </div>
             <div id="forecast-accuracy-2da" class="forecast-accuracy" role="status" aria-live="polite">
-              <span class="forecast-accuracy-value">—</span>
-              <span class="forecast-accuracy-label">2DA reliability · 30d</span>
+              <div class="forecast-accuracy-main">
+                <span class="forecast-accuracy-value">—</span>
+                <span class="forecast-accuracy-label">2DA reliability · 30d</span>
+              </div>
+              <span class="forecast-accuracy-worst">Worst day error: —</span>
             </div>
           </div>
         </div>

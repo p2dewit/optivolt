@@ -187,8 +187,15 @@ function summarizeDays(recordedDays: DayScore[]) {
   const count = days.reduce((sum, day) => sum + day.count, 0);
   const absoluteError = days.reduce((sum, day) => sum + day.absoluteError, 0);
   const absoluteActual = days.reduce((sum, day) => sum + day.absoluteActual, 0);
+  const worstDay = days.reduce<DayScore | null>((worst, day) => {
+    if (day.absoluteActual <= 0) return worst;
+    if (!worst || day.absoluteError / day.absoluteActual > worst.absoluteError / worst.absoluteActual) return day;
+    return worst;
+  }, null);
   return {
     scorePercent: count > 0 && absoluteActual > 0 ? Math.max(0, (1 - absoluteError / absoluteActual) * 100) : null,
+    worstDailyWapePercent: worstDay ? (worstDay.absoluteError / worstDay.absoluteActual) * 100 : null,
+    worstDailyDeliveryDay: worstDay?.date ?? null,
     days: days.length,
     slots: count,
     windowDays: WINDOW_DAYS,

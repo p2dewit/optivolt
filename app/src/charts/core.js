@@ -99,7 +99,14 @@ export function getBaseOptions({ ticksCb, tooltipTitleCb, gridCb, yTitle, stacke
     maintainAspectRatio: false,
     responsive: true,
     interaction: { mode: "index", intersect: false },
-    layout: { padding: { bottom: overrides.layout?.padding?.bottom ?? -6 } },
+    layout: {
+      ...overrides.layout,
+      padding: {
+        ...overrides.layout?.padding,
+        top: overrides.layout?.padding?.top ?? 0,
+        bottom: overrides.layout?.padding?.bottom ?? -6,
+      },
+    },
     ...('animation' in overrides ? { animation: overrides.animation } : {}),
     plugins: {
       legend: {

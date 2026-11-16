@@ -103,6 +103,52 @@ const ENERGY_MEAN_KEYS = [
 const SUM_KEYS = ["importCost_cents", "exportCost_cents", "batteryWearCost_cents"];
 const SLOT_MEAN_KEYS = ["ic", "ec"]; // prices: plain mean over present slots
 
+export function localDateKey(timestampMs, timeZone = "Europe/Amsterdam") {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", {
+    timeZone, year: "numeric", month: "2-digit", day: "2-digit",
+  }).formatToParts(timestampMs).filter(part => part.type !== "literal").map(part => [part.type, part.value]));
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+/** Sum total grid import/export energy into local calendar days from W-valued plan/actual rows. */
+export function dailyGridEnergyTotals(rows, stepSize_m = 15, timeZone = "Europe/Amsterdam") {
+  if (!Array.isArray(rows) || !rows.length) return [];
+  const stepHours = (Number(stepSize_m) > 0 ? Number(stepSize_m) : 15) / 60;
+  const byDay = new Map();
+
+  for (const row of rows) {
+    if (!Number.isFinite(row?.timestampMs)) continue;
+    const date = localDateKey(row.timestampMs, timeZone);
+    const totals = byDay.get(date) ?? {
+      date,
+      importKWh: 0,
+      exportKWh: 0,
+      actualImportKWh: 0,
+      plannedImportKWh: 0,
+      actualExportKWh: 0,
+      plannedExportKWh: 0,
+    };
+    const importedW = Number(row.imp);
+    const exportedW = Number(row.exp);
+    const importW = Number.isFinite(importedW) ? Math.max(0, importedW) : 0;
+    const exportW = Number.isFinite(exportedW) ? Math.max(0, exportedW) : 0;
+    const hasSplitFlows = "actual_imp" in row || "planned_imp" in row;
+    totals.importKWh += importW * stepHours / 1000;
+    totals.exportKWh += exportW * stepHours / 1000;
+    totals.actualImportKWh += (Number.isFinite(Number(row.actual_imp)) ? Math.max(0, Number(row.actual_imp)) : 0) * stepHours / 1000;
+    totals.plannedImportKWh += (hasSplitFlows
+      ? (Number.isFinite(Number(row.planned_imp)) ? Math.max(0, Number(row.planned_imp)) : 0)
+      : importW) * stepHours / 1000;
+    totals.actualExportKWh += (Number.isFinite(Number(row.actual_exp)) ? Math.max(0, Number(row.actual_exp)) : 0) * stepHours / 1000;
+    totals.plannedExportKWh += (hasSplitFlows
+      ? (Number.isFinite(Number(row.planned_exp)) ? Math.max(0, Number(row.planned_exp)) : 0)
+      : exportW) * stepHours / 1000;
+    byDay.set(date, totals);
+  }
+
+  return [...byDay.values()].sort((a, b) => a.date.localeCompare(b.date));
+}
+
 /**
  * Aggregate 15-min plan rows into hourly rows of the same shape, for readable
  * bar charts on multi-day horizons. Flows become the hour's average power
