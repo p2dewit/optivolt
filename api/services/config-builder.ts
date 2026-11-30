@@ -1,8 +1,8 @@
 import { HttpError } from '../http-errors.ts';
 import { extractWindow, extendSeriesWithForecast, getForecastTimeRange, getQuarterStart } from '../../lib/time-series-utils.ts';
 import { buildEvConfig } from './ev-config-builder.ts';
-import { buildGreenPriceThresholds, buildGreenSocTargets } from './green-strategy.ts';
-import { buildWinterCheapPriceThreshold, buildWinterSocTargets, getEffectiveHorizonDays, getWinterHorizonEndMs, WINTER_TRAILING_TOLERANCE_MS } from './winter-strategy.ts';
+import { buildGreenExportPriceFloors } from './green-strategy.ts';
+import { getEffectiveHorizonDays, getWinterHorizonEndMs, WINTER_TRAILING_TOLERANCE_MS } from './winter-strategy.ts';
 import type { SolverConfig, TimeSeries } from '../../lib/types.ts';
 import type { Settings, Data } from '../types.ts';
 
@@ -65,12 +65,13 @@ export function buildSolverConfigFromSettings(
   // stored in full regardless), so without this the plan would keep running to
   // the end of whatever stale data happens to be persisted.
   const dayAheadEndMs = new Date(getForecastTimeRange(nowMs, 0).endIso).getTime();
-  const configuredEndMs = settings.strategy === 'winter'
+  const usesCostOptimizedHorizon = settings.strategy === 'winter' || settings.strategy === 'green';
+  const configuredEndMs = usesCostOptimizedHorizon
     ? effectiveHorizonDays > 0
       ? getWinterHorizonEndMs(nowMs, effectiveHorizonDays)
       : dayAheadEndMs
     : new Date(getForecastTimeRange(nowMs, effectiveHorizonDays).endIso).getTime();
-  if (settings.strategy === 'winter') {
+  if (usesCostOptimizedHorizon) {
     const forecastEnds: Array<[string, number]> = [
       ['load', loadEndMs],
       ['import prices', importEndMs],
@@ -84,14 +85,14 @@ export function buildSolverConfigFromSettings(
       .map(([name]) => name);
     if (missing.length) {
       throw new HttpError(422,
-        `Winter mode needs load and price forecasts covering the configured horizon (up to seven days); up to six hours of missing data at the end is accepted. Missing coverage: ${missing.join(', ')}. Refresh the forecasts and check the configured feeds.`,
+        `Green and Winter modes need load and price forecasts covering the configured horizon; up to six hours of missing data at the end is accepted. Missing coverage: ${missing.join(', ')}. Refresh the forecasts and check the configured feeds.`,
         { details: { requiredEnd: new Date(configuredEndMs).toISOString(), missing } },
       );
     }
   }
-  // PV coverage is intentionally not allowed to shorten Winter's horizon;
-  // unknown PV beyond its feed is zero-filled by extractWindow.
-  const endMs = settings.strategy === 'winter'
+  // PV coverage is intentionally not allowed to shorten Green/Winter's
+  // horizon; unknown PV beyond its feed is zero-filled by extractWindow.
+  const endMs = usesCostOptimizedHorizon
     ? Math.min(loadEndMs, importEndMs, exportEndMs, configuredEndMs)
     : Math.min(loadEndMs, pvEndMs, importEndMs, exportEndMs, configuredEndMs);
 
@@ -163,20 +164,15 @@ export function buildSolverConfigFromSettings(
   const pvWindow_W = extractWindow(data.pv, nowMs, alignedEndMs, settings.stepSize_m);
   const importPriceWindow = extractWindow(importPrice, nowMs, alignedEndMs, settings.stepSize_m);
   const exportPriceWindow = extractWindow(exportPrice, nowMs, alignedEndMs, settings.stepSize_m);
-  const greenPriceThresholds = settings.strategy === 'green'
-    ? buildGreenPriceThresholds({
+  const greenExportPriceFloors = settings.strategy === 'green'
+    ? buildGreenExportPriceFloors({
       importPrice_cents_per_kWh: importPriceWindow,
-      exportPrice_cents_per_kWh: exportPriceWindow,
-      stepSize_m: settings.stepSize_m,
-      buyPercentile_percent: settings.greenBuyPricePercentile_percent,
-      sellPercentile_percent: settings.greenSellPricePercentile_percent,
-      maximumBuySafetyCap_cents_per_kWh: settings.maximumBuyPrice_eur_per_kWh * 100,
+      chargeEfficiency_percent: settings.chargeEfficiency_percent,
+      dischargeEfficiency_percent: settings.dischargeEfficiency_percent,
+      batteryCost_cent_per_kWh: settings.batteryCost_cent_per_kWh,
+      profitMargin_percent: settings.greenExportMargin_percent,
     })
     : undefined;
-  const winterCheapPriceThreshold = settings.strategy === 'winter'
-    ? buildWinterCheapPriceThreshold(importPriceWindow, settings.winterBuyPricePercentile_percent)
-    : undefined;
-
   const base: SolverConfig = {
     load_W,
     pv_W:        pvWindow_W,
@@ -194,46 +190,9 @@ export function buildSolverConfigFromSettings(
     chargeEfficiency_percent:             settings.chargeEfficiency_percent,
     dischargeEfficiency_percent:          settings.dischargeEfficiency_percent,
     strategy: settings.strategy,
-    ...(settings.strategy === 'winter' ? {
-      winterCheapPriceThreshold_cents_per_kWh: winterCheapPriceThreshold!,
-    } : {}),
-    maximumBuyPrice_cents_per_kWh: settings.maximumBuyPrice_eur_per_kWh * 100,
     ...(settings.strategy === 'green' ? {
-      greenBuyPriceThresholds_cents_per_kWh: greenPriceThresholds!.buy_cents_per_kWh,
-      greenSellPriceThresholds_cents_per_kWh: greenPriceThresholds!.sell_cents_per_kWh,
-      greenSocTargets: buildGreenSocTargets({
-        load_W,
-        pv_W: pvWindow_W,
-        importPrice_cents_per_kWh: importPriceWindow,
-        buyPriceThreshold_cents_per_kWh: greenPriceThresholds!.buy_cents_per_kWh,
-        startMs: nowMs,
-        stepSize_m: settings.stepSize_m,
-        batteryCapacity_Wh: settings.batteryCapacity_Wh,
-        minSoc_percent: settings.minSoc_percent,
-        maxSoc_percent: settings.maxSoc_percent,
-        dischargeEfficiency_percent: settings.dischargeEfficiency_percent,
-        chargeEfficiency_percent: settings.chargeEfficiency_percent,
-        maxChargePower_W: settings.maxChargePower_W,
-        idleDrain_W: settings.idleDrain_W,
-      }),
-      greenExportMargin_percent: settings.greenExportMargin_percent,
-      greenGridImportPenalty_cents_per_kWh: settings.greenGridImportPenalty_cents_per_kWh,
-    } : {}),
-    ...(settings.strategy === 'winter' ? {
-      winterSocTargets: buildWinterSocTargets({
-        load_W,
-        pv_W: pvWindow_W,
-        importPrice_cents_per_kWh: importPriceWindow,
-        cheapPriceThreshold_cents_per_kWh: winterCheapPriceThreshold!,
-        stepSize_m: settings.stepSize_m,
-        batteryCapacity_Wh: settings.batteryCapacity_Wh,
-        minSoc_percent: settings.minSoc_percent,
-        maxSoc_percent: settings.maxSoc_percent,
-        dischargeEfficiency_percent: settings.dischargeEfficiency_percent,
-        chargeEfficiency_percent: settings.chargeEfficiency_percent,
-        maxChargePower_W: settings.maxChargePower_W,
-        idleDrain_W: settings.idleDrain_W,
-      }),
+      greenBatteryExportPriceFloors_cents_per_kWh: greenExportPriceFloors!.battery_cents_per_kWh,
+      greenPvExportPriceFloors_cents_per_kWh: greenExportPriceFloors!.pv_cents_per_kWh,
     } : {}),
     batteryCost_cent_per_kWh:             settings.batteryCost_cent_per_kWh,
     idleDrain_W:                          settings.idleDrain_W,

@@ -52,6 +52,11 @@ export interface Settings {
   evBatteryCapacity_kWh: number;
   evSocSensor: string;
   evPlugSensor: string;
+  evRangeSensor: string;
+  ev12vCurrentSensor: string;
+  ev12vSocSensor: string;
+  ev12vVoltageSensor: string;
+  evSocBmsSensor: string;
   evChargeEfficiency_percent: number;
   evMaxSoc_percent: number;
   evSocValue_cents_per_kWh: number;
@@ -75,12 +80,7 @@ export interface Settings {
   chartViewRange: 'standard' | 'full' | null;
   chartFlowsResolution: 'auto' | '15' | '60' | null;
   chartShowNetRevenue: boolean | null;
-  maximumBuyPrice_eur_per_kWh: number;
-  greenBuyPricePercentile_percent: number;
-  greenSellPricePercentile_percent: number;
-  winterBuyPricePercentile_percent: number;
   greenExportMargin_percent: number;
-  greenGridImportPenalty_cents_per_kWh: number;
   solverMultiThreadingEnabled: boolean;
   solverMaxThreads: number;
   /** Maximum duration of each HiGHS solve, in seconds. */

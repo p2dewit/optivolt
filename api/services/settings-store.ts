@@ -20,9 +20,7 @@ const NUMERIC_FIELDS: (keyof Settings)[] = [
   'evTripSocBuffer_percent',
   'extendedHorizonDays', 'energyTax_eur_per_kWh', 'buyCost_eur_per_kWh',
   'sellCost_eur_per_kWh', 'vat_percent',
-  'maximumBuyPrice_eur_per_kWh',
-  'greenBuyPricePercentile_percent', 'greenSellPricePercentile_percent', 'winterBuyPricePercentile_percent',
-  'greenExportMargin_percent', 'greenGridImportPenalty_cents_per_kWh',
+  'greenExportMargin_percent',
   'solverMaxThreads', 'solverTimeLimit_s',
 ];
 
@@ -37,9 +35,7 @@ const POSITIVE_FIELDS: (keyof Settings)[] = [
 const NON_NEGATIVE_FIELDS: (keyof Settings)[] = [
   'maxChargePower_W', 'maxDischargePower_W', 'maxGridImport_W', 'maxGridExport_W',
   'batteryCost_cent_per_kWh', 'idleDrain_W',
-  'maximumBuyPrice_eur_per_kWh',
-  'greenBuyPricePercentile_percent', 'greenSellPricePercentile_percent', 'winterBuyPricePercentile_percent',
-  'greenExportMargin_percent', 'greenGridImportPenalty_cents_per_kWh',
+  'greenExportMargin_percent',
 ];
 
 // Efficiencies divide LP cost coefficients: zero would produce infinite costs.
@@ -51,7 +47,10 @@ const BOOLEAN_FIELDS: (keyof Settings)[] = [
   'blockFeedInOnNegativePrices', 'rebalanceEnabled', 'evEnabled', 'netMetering', 'pushToVictronEnabled', 'updateDataBeforeRun', 'tableShowKwh', 'tableShowDess', 'solverMultiThreadingEnabled',
 ];
 
-const STRING_FIELDS: (keyof Settings)[] = ['haUrl', 'haToken', 'evSocSensor', 'evPlugSensor'];
+const STRING_FIELDS: (keyof Settings)[] = [
+  'haUrl', 'haToken', 'evSocSensor', 'evPlugSensor',
+  'evRangeSensor', 'ev12vCurrentSensor', 'ev12vSocSensor', 'ev12vVoltageSensor', 'evSocBmsSensor',
+];
 
 const TERMINAL_SOC_VALUATIONS: readonly TerminalSocValuation[] = ['zero', 'min', 'avg', 'max', 'custom'];
 
@@ -71,6 +70,18 @@ export class SettingsValidationError extends Error {
 }
 
 function validateSettings(s: Settings): Settings {
+  // Drop removed settings on both load and save, including stale client payloads.
+  delete (s as Settings & { winterBuyPricePercentile_percent?: number }).winterBuyPricePercentile_percent;
+  const removedGreenSettings = s as Settings & {
+    maximumBuyPrice_eur_per_kWh?: number;
+    greenBuyPricePercentile_percent?: number;
+    greenSellPricePercentile_percent?: number;
+    greenGridImportPenalty_cents_per_kWh?: number;
+  };
+  delete removedGreenSettings.maximumBuyPrice_eur_per_kWh;
+  delete removedGreenSettings.greenBuyPricePercentile_percent;
+  delete removedGreenSettings.greenSellPricePercentile_percent;
+  delete removedGreenSettings.greenGridImportPenalty_cents_per_kWh;
   s.solverMipGapPercentByStrategy = Object.assign(
     { aggressive: 2, green: 2, winter: 2 },
     s.solverMipGapPercentByStrategy ?? {},
@@ -98,9 +109,6 @@ function validateSettings(s: Settings): Settings {
   }
   if (s.greenExportMargin_percent > 1000) {
     throw new SettingsValidationError('Invalid setting: greenExportMargin_percent must be <= 1000');
-  }
-  for (const field of ['greenBuyPricePercentile_percent', 'greenSellPricePercentile_percent', 'winterBuyPricePercentile_percent'] as const) {
-    if (s[field] > 100) throw new SettingsValidationError(`Invalid setting: ${field} must be <= 100`);
   }
   for (const field of EFFICIENCY_FIELDS) {
     const value = s[field] as number;
@@ -220,9 +228,21 @@ function migrateSettings(raw: Partial<Settings>): Partial<Settings> {
   if (version > SETTINGS_SCHEMA_VERSION) {
     console.warn(`settings.json schemaVersion ${version} is newer than supported ${SETTINGS_SCHEMA_VERSION}; loading best-effort`);
   }
-  // The former absolute minimum sell price is no longer used: Green now uses
-  // a rolling sell percentile and the battery replacement-cost threshold.
+  // Old fixed Green buy/sell thresholds are obsolete; Green now uses the
+  // forecast-horizon cost objective and a replacement-cost export margin.
   delete (raw as Partial<Settings> & { minimumSellPrice_eur_per_kWh?: number }).minimumSellPrice_eur_per_kWh;
+  // Removed with the Winter strategy redesign; old persisted settings are ignored.
+  delete (raw as Partial<Settings> & { winterBuyPricePercentile_percent?: number }).winterBuyPricePercentile_percent;
+  const legacyGreenSettings = raw as Partial<Settings> & {
+    maximumBuyPrice_eur_per_kWh?: number;
+    greenBuyPricePercentile_percent?: number;
+    greenSellPricePercentile_percent?: number;
+    greenGridImportPenalty_cents_per_kWh?: number;
+  };
+  delete legacyGreenSettings.maximumBuyPrice_eur_per_kWh;
+  delete legacyGreenSettings.greenBuyPricePercentile_percent;
+  delete legacyGreenSettings.greenSellPricePercentile_percent;
+  delete legacyGreenSettings.greenGridImportPenalty_cents_per_kWh;
   return raw;
 }
 

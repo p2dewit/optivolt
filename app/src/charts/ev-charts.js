@@ -6,9 +6,12 @@ import { SOLUTION_COLORS, dim } from './colors.js';
 import { buildTimeAxisFromTimestamps, dsBar, getBaseOptions, getChartTheme, renderChart } from './core.js';
 import { makeEvArrivalPlugin, makeEvAwayBandPlugin, makeEvDeparturePlugin, makeEvTargetPlugin } from './ev-annotations.js';
 
-export function drawEvPowerChart(canvas, rows, _stepSize_m = 15, evSettings = {}) {
+export function drawEvPowerChart(canvas, rows, _stepSize_m = 15, evSettings = {}, pricesKnownUntilMs = null) {
   const timestampsMs = rows.map(r => r.timestampMs);
   const axis = buildTimeAxisFromTimestamps(timestampsMs);
+  const priceForecastBoundaryIdx = pricesKnownUntilMs != null
+    ? timestampsMs.findIndex(ms => ms >= pricesKnownUntilMs)
+    : -1;
 
   const theme = getChartTheme();
 
@@ -30,9 +33,13 @@ export function drawEvPowerChart(canvas, rows, _stepSize_m = 15, evSettings = {}
       borderColor: "rgba(251, 191, 36, 0.5)",
       backgroundColor: "transparent",
       borderWidth: 1.5,
-      borderDash: [3, 3],
+      stepped: true,
+      ...(priceForecastBoundaryIdx >= 0 ? {
+        segment: {
+          borderDash: ctx => (ctx.p0DataIndex >= priceForecastBoundaryIdx ? [4, 3] : undefined),
+        },
+      } : {}),
       pointRadius: 0,
-      tension: 0.3,
       order: 0,
     },
   ];

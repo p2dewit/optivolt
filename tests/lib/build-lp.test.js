@@ -34,27 +34,26 @@ describe('buildLP', () => {
     expect(lp).toContain('soc_shortfall_0');
   });
 
-  it('prunes Green binaries and export gates when those flows are impossible', () => {
+  it('uses the horizon cost model and gives available PV to household load first', () => {
     const lp = buildLP({ ...mockData, strategy: 'green' });
-    expect(lp).toContain('c_green_charge_mode_0: grid_to_battery_0 + pv_to_battery_0 - 3600 green_charge_mode_0 <= 0');
-    expect(lp).not.toContain('green_export_allowed_0');
-    expect(lp).not.toContain('c_green_export_gate_0:');
-    expect(lp.match(/^ green_charge_mode_\d+$/gm)).toHaveLength(T);
+    expect(lp).not.toContain('Binaries');
+    expect(lp).toContain('500 <= pv_to_load_0 <= 500');
+    expect(lp).toContain('0 <= grid_to_battery_0 <= 2500');
   });
 
-  it('keeps an exact Green export-reserve gate only when export can occur', () => {
+  it('allows battery and PV exports only when their economic floors are met', () => {
     const lp = buildLP({
       ...mockData,
       strategy: 'green',
       exportPrice: Array(T).fill(100),
-      greenBuyPriceThresholds_cents_per_kWh: Array(T).fill(15),
-      greenSellPriceThresholds_cents_per_kWh: Array(T).fill(0),
-      greenSocTargets: [{ slot: 0, soc_Wh: 1000 }],
+      greenBatteryExportPriceFloors_cents_per_kWh: [20, 20, 20, 20, Infinity],
+      greenPvExportPriceFloors_cents_per_kWh: [15, 15, 15, 15, 0],
     });
-    expect(lp).toContain('c_green_export_reserve_0: green_soc_shortfall_0 +');
-    expect(lp).toContain('c_green_export_gate_0: battery_to_grid_0 - 4000 green_export_allowed_0 <= 0');
-    expect(lp).toContain(' green_export_allowed_0');
-    expect(lp).not.toContain('green_export_allowed_1');
+    expect(lp).toContain('0 <= pv_to_grid_0 <= 1000');
+    expect(lp).toContain('0 <= battery_to_grid_0 <= 4000');
+    expect(lp).toContain('0 <= pv_to_grid_4 <= 1000');
+    expect(lp).toContain('0 <= battery_to_grid_4 <= 0');
+    expect(lp).not.toContain('Binaries');
   });
 
   it('omits all Green binaries when charge, discharge, and export are impossible', () => {
@@ -65,8 +64,6 @@ describe('buildLP', () => {
       importPrice: Array(T).fill(100),
       exportPrice: Array(T).fill(0),
       strategy: 'green',
-      greenBuyPriceThresholds_cents_per_kWh: Array(T).fill(15),
-      greenSellPriceThresholds_cents_per_kWh: Array(T).fill(0),
     });
     expect(lp).not.toContain('Binaries');
     expect(lp).not.toContain('green_charge_mode_');

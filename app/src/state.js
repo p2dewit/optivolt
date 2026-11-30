@@ -44,12 +44,7 @@ export function snapshotUI(els) {
     liveBlockGuardMode: els.liveBlockGuardMode?.value || "off",
     pushToVictronEnabled: !!els.pushToVictron?.checked,
     updateDataBeforeRun: !!els.updateDataBeforeRun?.checked,
-    maximumBuyPrice_eur_per_kWh: num(els.maximumBuyPrice?.value),
-    greenBuyPricePercentile_percent: num(els.greenBuyPricePercentile?.value),
-    greenSellPricePercentile_percent: num(els.greenSellPricePercentile?.value),
-    winterBuyPricePercentile_percent: num(els.winterBuyPricePercentile?.value),
     greenExportMargin_percent: num(els.greenExportMargin?.value),
-    greenGridImportPenalty_cents_per_kWh: num(els.greenGridImportPenalty?.value),
     solverMultiThreadingEnabled: !!els.solverMultiThreadingEnabled?.checked,
     solverMaxThreads: num(els.solverMaxThreads?.value),
     solverTimeLimit_s: num(els.solverTimeLimit?.value),
@@ -79,6 +74,11 @@ export function snapshotUI(els) {
     evTripSocBuffer_percent: num(els.evTripSocBuffer?.value),
     evSocSensor: els.evSocSensor?.value ?? '',
     evPlugSensor: els.evPlugSensor?.value ?? '',
+    evRangeSensor: els.evRangeSensor?.value ?? '',
+    ev12vCurrentSensor: els.ev12vCurrentSensor?.value ?? '',
+    ev12vSocSensor: els.ev12vSocSensor?.value ?? '',
+    ev12vVoltageSensor: els.ev12vVoltageSensor?.value ?? '',
+    evSocBmsSensor: els.evSocBmsSensor?.value ?? '',
 
     // UI-only
     tableShowKwh: !!els.tableKwh?.checked,
@@ -143,12 +143,7 @@ export function hydrateUI(els, obj = {}) {
   if (els.liveBlockGuardMode && obj.liveBlockGuardMode != null) els.liveBlockGuardMode.value = String(obj.liveBlockGuardMode);
   if (els.pushToVictron && obj.pushToVictronEnabled != null) els.pushToVictron.checked = !!obj.pushToVictronEnabled;
   if (els.updateDataBeforeRun && obj.updateDataBeforeRun != null) els.updateDataBeforeRun.checked = !!obj.updateDataBeforeRun;
-  setFixedIfDef(els.maximumBuyPrice, obj.maximumBuyPrice_eur_per_kWh, 5);
-  setIfDef(els.greenBuyPricePercentile, obj.greenBuyPricePercentile_percent);
-  setIfDef(els.greenSellPricePercentile, obj.greenSellPricePercentile_percent);
-  setIfDef(els.winterBuyPricePercentile, obj.winterBuyPricePercentile_percent);
   setIfDef(els.greenExportMargin, obj.greenExportMargin_percent);
-  setIfDef(els.greenGridImportPenalty, obj.greenGridImportPenalty_cents_per_kWh);
   if (els.solverMultiThreadingEnabled && obj.solverMultiThreadingEnabled != null) {
     els.solverMultiThreadingEnabled.checked = !!obj.solverMultiThreadingEnabled;
   }
@@ -192,6 +187,11 @@ export function hydrateUI(els, obj = {}) {
   setIfDef(els.evTripSocBuffer, obj.evTripSocBuffer_percent);
   setIfDef(els.evSocSensor, obj.evSocSensor);
   setIfDef(els.evPlugSensor, obj.evPlugSensor);
+  setIfDef(els.evRangeSensor, obj.evRangeSensor);
+  setIfDef(els.ev12vCurrentSensor, obj.ev12vCurrentSensor);
+  setIfDef(els.ev12vSocSensor, obj.ev12vSocSensor);
+  setIfDef(els.ev12vVoltageSensor, obj.ev12vVoltageSensor);
+  setIfDef(els.evSocBmsSensor, obj.evSocBmsSensor);
 
   // UI-only
   if (els.tableDess && obj.tableShowDess != null) els.tableDess.checked = !!obj.tableShowDess;

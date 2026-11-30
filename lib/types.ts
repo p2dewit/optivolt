@@ -5,17 +5,6 @@
 export type TerminalSocValuation = 'zero' | 'min' | 'avg' | 'max' | 'custom';
 export type Strategy = 'aggressive' | 'green' | 'winter';
 
-export interface GreenSocTarget {
-  slot: number;
-  soc_Wh: number;
-  boundary: 'sunrise' | 'sunset' | 'next-charge';
-}
-
-export interface WinterSocTarget {
-  slot: number;
-  soc_Wh: number;
-}
-
 
 /**
  * How HA should control the charger for a given slot:
@@ -88,15 +77,8 @@ export interface SolverConfig {
 
   // Strategy controls (thresholds are all-in c€/kWh)
   strategy?: Strategy;
-  minimumSellPrice_cents_per_kWh?: number;
-  maximumBuyPrice_cents_per_kWh?: number;
-  greenSocTargets?: GreenSocTarget[];
-  greenBuyPriceThresholds_cents_per_kWh?: number[];
-  greenSellPriceThresholds_cents_per_kWh?: number[];
-  greenExportMargin_percent?: number;
-  greenGridImportPenalty_cents_per_kWh?: number;
-  winterCheapPriceThreshold_cents_per_kWh?: number;
-  winterSocTargets?: WinterSocTarget[];
+  greenBatteryExportPriceFloors_cents_per_kWh?: number[];
+  greenPvExportPriceFloors_cents_per_kWh?: number[];
 
   // Battery parameters
   stepSize_m: number;

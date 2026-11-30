@@ -4,6 +4,7 @@ import { resolvePlanView } from "./plan-view.js";
 import { getPlan } from "./plan-store.js";
 import { mountViewToggles, subscribeViewToggles } from "./view-toggles.js";
 import { rowIndexAtOrAfter } from "./utils.js";
+import { renderEvSensorStatus } from "./ev-settings.js";
 
 // The non-plan inputs of the last render (elements, step size, EV settings);
 // the plan itself is re-read from the store on replay.
@@ -64,17 +65,7 @@ function renderEvPanel({ els, rows, summary, stepSize_m, ev }) {
   if (els.evNoCharging) els.evNoCharging.classList.toggle('hidden', hasEv);
   if (els.evChargingSummary) els.evChargingSummary.classList.toggle('hidden', !hasEv);
 
-  const currentSocDisplay = els.evSocValue?.dataset.haState ?? null;
-  if (els.evTabCurrentSocRow) els.evTabCurrentSocRow.classList.toggle('hidden', !currentSocDisplay);
-  if (els.evTabCurrentSoc && currentSocDisplay) els.evTabCurrentSoc.textContent = `${currentSocDisplay}%`;
-
-  const plugDisplay = els.evPlugValue?.dataset.haState ?? null;
-  if (els.evTabPlugRow) els.evTabPlugRow.classList.toggle('hidden', !plugDisplay);
-  if (els.evTabPlugStatus && plugDisplay) {
-    const isPlugged = plugDisplay === 'on' || plugDisplay === 'true';
-    els.evTabPlugStatus.textContent = isPlugged ? 'Connected' : 'Disconnected';
-    els.evTabPlugStatus.className = `stat-value ${isPlugged ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400 dark:text-slate-500'}`;
-  }
+  renderEvSensorStatus(els);
 
   const evRows = rows.filter(r => (r.ev_soc_percent ?? 0) > 0);
 
@@ -116,7 +107,13 @@ function renderEvPanel({ els, rows, summary, stepSize_m, ev }) {
   viewToggles?.update(planView);
 
   if (els.evPowerChart) {
-    drawEvPowerChart(els.evPowerChart, planView.chartRows, planView.chartStepSize_m, ev);
+    drawEvPowerChart(
+      els.evPowerChart,
+      planView.chartRows,
+      planView.chartStepSize_m,
+      ev,
+      getPlan().pricesKnownUntilMs,
+    );
   }
   if (els.evSocChartTab) drawEvSocChartTab(els.evSocChartTab, planView.rows, ev);
   renderEvTable(planView.rows.filter(r => (r.ev_soc_percent ?? 0) > 0), els.evScheduleTable, stepSize_m, ev);

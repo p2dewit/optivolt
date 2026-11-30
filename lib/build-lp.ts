@@ -8,17 +8,10 @@ export function buildLP({
   importPrice, // import price in c€/kWh
   exportPrice, // export price in c€/kWh
 
-  // strategy controls; price thresholds are all-in c€/kWh
+  // strategy controls; export floors are all-in c€/kWh
   strategy = 'aggressive',
-  minimumSellPrice_cents_per_kWh = 30,
-  maximumBuyPrice_cents_per_kWh = 15,
-  greenSocTargets = [],
-  greenBuyPriceThresholds_cents_per_kWh = [],
-  greenSellPriceThresholds_cents_per_kWh = [],
-  greenExportMargin_percent = 25,
-  greenGridImportPenalty_cents_per_kWh = 1000,
-  winterSocTargets = [],
-  winterCheapPriceThreshold_cents_per_kWh = Number.POSITIVE_INFINITY,
+  greenBatteryExportPriceFloors_cents_per_kWh = [],
+  greenPvExportPriceFloors_cents_per_kWh = [],
 
   // static parameters
   stepSize_m = 15,
@@ -69,62 +62,10 @@ export function buildLP({
     evOnPerSlot: 1e-6,           // escalating per-slot penalty on ev_on_t: breaks symmetry between equivalent charging schedules
     rebalanceStartPerSlot: 1e-6, // escalating per-window penalty on start_balance_k: breaks symmetry between equivalent rebalance windows
   }
-  const maxAbsMarketPrice_cents_per_kWh = Math.max(0, ...importPrice.map(price => Math.abs(price)), ...exportPrice.map(price => Math.abs(price)));
-  const greenImportPenalty = strategy === 'green' ? greenGridImportPenalty_cents_per_kWh : 0;
-  const winterImportPenalty = strategy === 'winter'
-    ? 2 * maxAbsMarketPrice_cents_per_kWh + batteryCost_cent_per_kWh + 1
-    : 0;
-  const greenSocTargetPenalty_cents_per_Wh = strategy === 'green'
-    ? (greenImportPenalty + 2 * maxAbsMarketPrice_cents_per_kWh + batteryCost_cent_per_kWh + 1) / 1000
-    : 0;
-  // Keep Green's self-sufficiency priority from pushing SoC below the configured
-  // minimum when importing to serve load is still feasible.
-  const softMinSocPenalty_cents_per_Wh = strategy === 'green'
-    ? (greenGridImportPenalty_cents_per_kWh + maxAbsMarketPrice_cents_per_kWh + batteryCost_cent_per_kWh + 1) / 1000
-    : strategy === 'winter'
-      ? (winterImportPenalty + maxAbsMarketPrice_cents_per_kWh + 1) / 1000
-      : 0.05;
-  const activeGreenSocTargets = strategy === 'green'
-    ? greenSocTargets.filter(target => Number.isInteger(target.slot) && target.slot >= 0 && target.slot < T && Number.isFinite(target.soc_Wh))
-    : [];
-  // SoC is non-negative, so a reserve shortfall cannot exceed its target.
-  // Per-target bounds preserve the integer model while strengthening its LP
-  // relaxation compared with a horizon-wide discharge-based Big-M.
-  const greenReserveShortfallLimit_Wh = activeGreenSocTargets.map(target => Math.max(0, target.soc_Wh));
-  const greenSocShortfall = (index: number) => `green_soc_shortfall_${index}`;
-  const greenTargetIndexBySlot = new Map<number, number>(
-    activeGreenSocTargets.map((target, index): [number, number] => [target.slot, index]),
-  );
-  const greenChargeMode = lpVar.greenChargeMode.name;
-  const greenExportAllowed = lpVar.greenExportAllowed.name;
-  const winterChargeMode = lpVar.winterChargeMode.name;
-  const winterPvExportAllowed = lpVar.winterPvExportAllowed.name;
-  const winterSocShortfall = lpVar.winterSocShortfall.name;
+  const softMinSocPenalty_cents_per_Wh = 0.05;
   const pvCurtail = lpVar.pvCurtail.name;
-  const activeWinterSocTargets = strategy === 'winter'
-    ? winterSocTargets.filter(target => Number.isInteger(target.slot) && target.slot >= 0 && target.slot < T && Number.isFinite(target.soc_Wh))
-    : [];
-  const winterSocShortfallLimit_Wh = activeWinterSocTargets.map(target => Math.max(0, target.soc_Wh));
-  const winterSocTargetPenalty_cents_per_Wh = strategy === 'winter'
-    ? (winterImportPenalty + 2 * maxAbsMarketPrice_cents_per_kWh + batteryCost_cent_per_kWh + 1) / 1000
-    : 0;
-  const winterCheapSlot = (slot: number) => importPrice[slot] <= winterCheapPriceThreshold_cents_per_kWh;
-  const greenBuyThresholdAt = (slot: number) => greenBuyPriceThresholds_cents_per_kWh[slot] ?? maximumBuyPrice_cents_per_kWh;
-  const greenSellThresholdAt = (slot: number) => greenSellPriceThresholds_cents_per_kWh[slot] ?? minimumSellPrice_cents_per_kWh;
-  const nextAffordableSlot = (slot: number): number => {
-    for (let candidate = slot + 1; candidate < T; candidate++) {
-      if (importPrice[candidate] <= greenBuyThresholdAt(candidate)) return candidate;
-    }
-    return -1;
-  };
-  const greenExportPriceFloor = (slot: number): number => {
-    const replacementSlot = nextAffordableSlot(slot);
-    if (replacementSlot < 0) return Infinity;
-    const roundTripEfficiency = (chargeEfficiency_percent / 100) * (dischargeEfficiency_percent / 100);
-    const replacementCost = importPrice[replacementSlot] / roundTripEfficiency
-      + batteryCost_cent_per_kWh * (0.5 + 0.5 / roundTripEfficiency);
-    return Math.max(0, greenSellThresholdAt(slot), replacementCost * (1 + Math.max(0, greenExportMargin_percent) / 100));
-  };
+  const greenBatteryExportPriceFloor = (slot: number) => greenBatteryExportPriceFloors_cents_per_kWh[slot] ?? Number.POSITIVE_INFINITY;
+  const greenPvExportPriceFloor = (slot: number) => greenPvExportPriceFloors_cents_per_kWh[slot] ?? Number.POSITIVE_INFINITY;
 
   // Unit helpers
   const stepHours = stepSize_m / 60; // hours per slot
@@ -202,44 +143,10 @@ export function buildLP({
   // decision can actually be active. Most slots cannot export at the Green
   // price floor, and many cannot charge from either PV or the grid. Omitting
   // those fixed-zero binaries is an exact reduction of the same model.
-  const greenGridBatteryUpperBound = (slot: number) => {
-    if (strategy !== 'green' || importPrice[slot] > greenBuyThresholdAt(slot)) return 0;
-    return Math.min(maxGridImport_W, maxChargePower_W);
-  };
-  const greenPvBatteryUpperBound = (slot: number) => Math.min(Math.max(0, pv_W[slot]), maxChargePower_W);
   const greenBatteryExportUpperBound = (slot: number) => {
-    if (strategy !== 'green' || exportPrice[slot] < greenExportPriceFloor(slot)) return 0;
+    if (strategy !== 'green' || exportPrice[slot] < greenBatteryExportPriceFloor(slot)) return 0;
     return Math.min(maxDischargePower_W, maxGridExport_W);
   };
-  const greenChargeModeSlots = new Set<number>();
-  const greenExportAllowedSlots = new Set<number>();
-  const winterChargeModeSlots = new Set<number>();
-  const winterPvExportAllowedSlots = new Set<number>();
-  if (strategy === 'green') {
-    for (let t = 0; t < T; t++) {
-      const canCharge = greenGridBatteryUpperBound(t) > 0 || greenPvBatteryUpperBound(t) > 0;
-      const canDischarge = Math.min(maxDischargePower_W, Math.max(0, load_W[t])) > 0
-        || greenBatteryExportUpperBound(t) > 0
-        || (evActive && evAvailable[t] && Math.min(maxDischargePower_W, evMaxPow_W) > 0);
-      if (canCharge && canDischarge) greenChargeModeSlots.add(t);
-
-      if (greenTargetIndexBySlot.has(t) && greenBatteryExportUpperBound(t) > 0) {
-        greenExportAllowedSlots.add(t);
-      }
-    }
-  }
-  if (strategy === 'winter') {
-    for (let t = 0; t < T; t++) {
-      const canGridCharge = winterCheapSlot(t) && Math.min(maxGridImport_W, maxChargePower_W) > 0;
-      const canCharge = canGridCharge || Math.min(Math.max(0, pv_W[t]), maxChargePower_W) > 0;
-      const canDischarge = Math.min(maxDischargePower_W, Math.max(0, load_W[t])) > 0
-        || (evActive && evAvailable[t] && Math.min(maxDischargePower_W, evMaxPow_W) > 0);
-      if (canCharge && canDischarge) winterChargeModeSlots.add(t);
-      const pvSurplus = Math.max(0, pv_W[t] - Math.max(0, load_W[t]));
-      const batteryFullAtStart = t === 0 ? initialSoc_Wh >= maxSoc_Wh - 1e-6 : true;
-      if (pvSurplus > 0 && batteryFullAtStart) winterPvExportAllowedSlots.add(t);
-    }
-  }
   // SoC deadlines, clamped to in-horizon slots and to battery capacity.
   const evTargets = (ev?.targets ?? [])
     .filter((tg) => tg.slot >= 0 && tg.slot < T)
@@ -294,14 +201,9 @@ export function buildLP({
     const exportCoeff_cents = exportPrice[t] * priceCoeff; // c€
 
     // Aggregate coefficients for each variable
-    const greenImportPriority = greenImportPenalty * priceCoeff;
-    const winterImportPriority = winterImportPenalty * priceCoeff;
-    const gridToLoadCoeff = importCoeff_cents + greenImportPriority + winterImportPriority; // prioritize self-consumption in Green and Winter
+    const gridToLoadCoeff = importCoeff_cents;
     const gridToBatteryCoeff = importCoeff_cents + batteryCost_cents; // import cost + battery cost
-    const greenSolarPriority = strategy === 'green'
-      ? (Math.max(0, exportPrice[t]) + batteryCost_cent_per_kWh + 1) * priceCoeff
-      : 0;
-    const pvToGridCoeff = -exportCoeff_cents + greenSolarPriority + TIEBREAK.avoidExport; // prefer storing solar before export
+    const pvToGridCoeff = -exportCoeff_cents + TIEBREAK.avoidExport;
     const pvCurtailCoeff = strategy === 'winter'
       ? (batteryCost_cent_per_kWh + 1) * priceCoeff + TIEBREAK.avoidExport
       : 0;
@@ -317,7 +219,7 @@ export function buildLP({
     if (batteryToGridCoeff !== 0) objTerms.push(` + ${toNum(batteryToGridCoeff)} ${batteryToGrid(t)}`);
     if (batteryToLoadCoeff !== 0) objTerms.push(` + ${toNum(batteryToLoadCoeff)} ${batteryToLoad(t)}`);
     if (pvToBatteryCoeff !== 0) objTerms.push(` + ${toNum(pvToBatteryCoeff)} ${pvToBattery(t)}`);
-    if (strategy === 'winter' && pvCurtailCoeff !== 0) objTerms.push(` + ${toNum(pvCurtailCoeff)} ${pvCurtail(t)}`);
+    if ((strategy === 'winter' || strategy === 'green') && pvCurtailCoeff !== 0) objTerms.push(` + ${toNum(pvCurtailCoeff)} ${pvCurtail(t)}`);
     if (evActive) {
       const gridToEvCoeff = importCoeff_cents + TIEBREAK.preferPvForEv;
       objTerms.push(` + ${toNum(gridToEvCoeff)} ${gridToEv(t)}`);
@@ -327,13 +229,6 @@ export function buildLP({
       objTerms.push(` + ${toNum(TIEBREAK.evOnPerSlot * (t + 1))} ${evOn(t)}`);
     }
     objTerms.push(` + ${toNum(socShortfallCoeff)} ${socShortfall(t)}`);
-  }
-  // Soft Green reserve targets; unmet targets remain feasible with a penalty.
-  for (let i = 0; i < activeGreenSocTargets.length; i++) {
-    objTerms.push(` + ${toNum(greenSocTargetPenalty_cents_per_Wh)} ${greenSocShortfall(i)}`);
-  }
-  for (let i = 0; i < activeWinterSocTargets.length; i++) {
-    objTerms.push(` + ${toNum(winterSocTargetPenalty_cents_per_Wh)} ${winterSocShortfall(i)}`);
   }
 
   // Terminal SOC valuation
@@ -379,7 +274,7 @@ export function buildLP({
   // PV split
   for (let t = 0; t < T; t++) {
     const pvEvTerm = evActive ? ` + ${pvToEv(t)}` : '';
-    const curtailTerm = strategy === 'winter' ? ` + ${pvCurtail(t)}` : '';
+    const curtailTerm = strategy === 'winter' || strategy === 'green' ? ` + ${pvCurtail(t)}` : '';
     lines.push(` c_pv_split_${t}: ${pvToLoad(t)} + ${pvToBattery(t)} + ${pvToGrid(t)}${pvEvTerm}${curtailTerm} = ${pv_W[t]}`);
   }
 
@@ -397,16 +292,6 @@ export function buildLP({
     lines.push(` c_charge_cap_${t}: ${gridToBattery(t)} + ${pvToBattery(t)} <= ${maxChargePower_W}`);
     const batEvTerm = evActive ? ` + ${batteryToEv(t)}` : '';
     lines.push(` c_discharge_cap_${t}: ${batteryToLoad(t)} + ${batteryToGrid(t)}${batEvTerm} <= ${maxDischargePower_W}`);
-    if (greenChargeModeSlots.has(t)) {
-      // One binary mode per slot prevents battery charging and discharging at once.
-      lines.push(` c_green_charge_mode_${t}: ${gridToBattery(t)} + ${pvToBattery(t)} - ${toNum(maxChargePower_W)} ${greenChargeMode(t)} <= 0`);
-      lines.push(` c_green_discharge_mode_${t}: ${batteryToLoad(t)} + ${batteryToGrid(t)}${batEvTerm} + ${toNum(maxDischargePower_W)} ${greenChargeMode(t)} <= ${maxDischargePower_W}`);
-    }
-    if (winterChargeModeSlots.has(t)) {
-      lines.push(` c_winter_charge_mode_${t}: ${gridToBattery(t)} + ${pvToBattery(t)} - ${toNum(maxChargePower_W)} ${winterChargeMode(t)} <= 0`);
-      lines.push(` c_winter_discharge_mode_${t}: ${batteryToLoad(t)} + ${batteryToGrid(t)}${batEvTerm} + ${toNum(maxDischargePower_W)} ${winterChargeMode(t)} <= ${maxDischargePower_W}`);
-    }
-
     // Grid import/export limits
     const gridEvTerm = evActive ? ` + ${gridToEv(t)}` : '';
     lines.push(` c_grid_import_cap_${t}: ${gridToLoad(t)} + ${gridToBattery(t)}${gridEvTerm} <= ${maxGridImport_W}`);
@@ -415,35 +300,6 @@ export function buildLP({
     // Soft min SOC constraint
     lines.push(` c_min_soc_${t}: ${socShortfall(t)} + ${soc(t)} >= ${minSoc_Wh}`);
   }
-  for (let i = 0; i < activeGreenSocTargets.length; i++) {
-    const target = activeGreenSocTargets[i];
-    lines.push(` c_green_soc_target_${i}: ${soc(target.slot)} + ${greenSocShortfall(i)} >= ${toNum(target.soc_Wh)}`);
-  }
-  for (const t of greenExportAllowedSlots) {
-    const targetIndex = greenTargetIndexBySlot.get(t)!;
-    const targetShortfall = greenSocShortfall(targetIndex);
-    // Exact soft-reserve gate, retained only in price slots where export is possible.
-    const reserveBigM = greenReserveShortfallLimit_Wh[targetIndex];
-    lines.push(` c_green_export_reserve_${t}: ${targetShortfall} + ${toNum(reserveBigM)} ${greenExportAllowed(t)} <= ${toNum(reserveBigM)}`);
-    lines.push(` c_green_export_gate_${t}: ${batteryToGrid(t)} - ${toNum(greenBatteryExportUpperBound(t))} ${greenExportAllowed(t)} <= 0`);
-  }
-  for (let i = 0; i < activeWinterSocTargets.length; i++) {
-    const target = activeWinterSocTargets[i];
-    lines.push(` c_winter_soc_target_${i}: ${soc(target.slot)} + ${winterSocShortfall(i)} >= ${toNum(target.soc_Wh)}`);
-  }
-  for (const t of winterPvExportAllowedSlots) {
-    const surplus = Math.max(0, pv_W[t] - Math.max(0, load_W[t]));
-    lines.push(` c_winter_pv_export_gate_${t}: ${pvToGrid(t)} - ${toNum(Math.min(surplus, maxGridExport_W))} ${winterPvExportAllowed(t)} <= 0`);
-    if (t === 0) {
-      if (initialSoc_Wh < maxSoc_Wh - 1e-6) {
-        lines.push(` c_winter_pv_export_full_${t}: ${winterPvExportAllowed(t)} = 0`);
-      }
-    } else {
-      const fullSocBigM = Math.max(0, maxSoc_Wh);
-      lines.push(` c_winter_pv_export_full_${t}: ${soc(t - 1)} - ${toNum(fullSocBigM)} ${winterPvExportAllowed(t)} >= ${toNum(maxSoc_Wh - fullSocBigM)}`);
-    }
-  }
-
   // MILP rebalancing: force a contiguous window of D slots to hold the battery at target SoC
   if (D > 0) {
     // Exactly-one-start constraint: exactly one window starting position is chosen
@@ -544,18 +400,23 @@ export function buildLP({
     // Grid → load/battery (cannot exceed import limit; load cap for the load branch)
     lines.push(` 0 <= ${gridToLoad(t)} <= ${toNum(Math.min(maxGridImport_W, load_W[t]))}`);
     const maxGridBatteryPower = Math.min(maxGridImport_W, maxChargePower_W);
-    const gridBatteryLimit = strategy === 'green'
-      ? greenGridBatteryUpperBound(t)
-      : strategy === 'winter'
-        ? (winterCheapSlot(t) ? maxGridBatteryPower : 0)
-        : maxGridBatteryPower;
+    // Winter and Green let the cost objective select charging slots across
+    // the full configured horizon instead of filtering slots by a percentile.
+    const gridBatteryLimit = maxGridBatteryPower;
     lines.push(` 0 <= ${gridToBattery(t)} <= ${toNum(gridBatteryLimit)}`);
 
-    // PV splits (no curtailment overall; per-branch caps keep things sane)
-    lines.push(` 0 <= ${pvToLoad(t)} <= ${toNum(load_W[t])}`);
-    lines.push(` 0 <= ${pvToBattery(t)} <= ${toNum(Math.min(pv_W[t], maxChargePower_W))}`);
-    lines.push(` 0 <= ${pvToGrid(t)} <= ${toNum(Math.min(pv_W[t], maxGridExport_W))}`);
-    if (strategy === 'winter') {
+    // PV splits; Winter and Green can curtail surplus that is not stored or exported.
+    const availablePv_W = Math.max(0, pv_W[t]);
+    const pvUsedForLoad = strategy === 'green' ? Math.min(availablePv_W, Math.max(0, load_W[t])) : 0;
+    lines.push(` ${toNum(pvUsedForLoad)} <= ${pvToLoad(t)} <= ${toNum(Math.min(Math.max(0, load_W[t]), availablePv_W))}`);
+    lines.push(` 0 <= ${pvToBattery(t)} <= ${toNum(Math.min(availablePv_W, maxChargePower_W))}`);
+    const pvExportLimit = strategy === 'winter'
+      ? 0
+      : strategy === 'green'
+        ? (exportPrice[t] >= greenPvExportPriceFloor(t) ? Math.min(availablePv_W, maxGridExport_W) : 0)
+        : Math.min(availablePv_W, maxGridExport_W);
+    lines.push(` 0 <= ${pvToGrid(t)} <= ${toNum(pvExportLimit)}`);
+    if (strategy === 'winter' || strategy === 'green') {
       lines.push(` 0 <= ${pvCurtail(t)} <= ${toNum(Math.max(0, pv_W[t]))}`);
     }
 
@@ -580,17 +441,9 @@ export function buildLP({
       lines.push(` 0 <= ${evSocVar(t)} <= ${toNum(evSocUpper[t])}`);
     }
   }
-  for (let i = 0; i < activeGreenSocTargets.length; i++) {
-    lines.push(` ${greenSocShortfall(i)} >= 0`);
-    lines.push(` ${greenSocShortfall(i)} <= ${toNum(greenReserveShortfallLimit_Wh[i])}`);
-  }
-  for (let i = 0; i < activeWinterSocTargets.length; i++) {
-    lines.push(` ${winterSocShortfall(i)} >= 0`);
-    lines.push(` ${winterSocShortfall(i)} <= ${toNum(winterSocShortfallLimit_Wh[i])}`);
-  }
   lines.push("");
 
-  if (D > 0 || evActive || greenChargeModeSlots.size > 0 || greenExportAllowedSlots.size > 0 || winterChargeModeSlots.size > 0 || winterPvExportAllowedSlots.size > 0) {
+  if (D > 0 || evActive) {
     lines.push("Binaries");
     if (D > 0) {
       for (let k = 0; k <= KMAX; k++) {
@@ -601,18 +454,6 @@ export function buildLP({
       for (let t = 0; t < T; t++) {
         lines.push(` ${evOn(t)}`);
       }
-    }
-    for (const t of greenChargeModeSlots) {
-      lines.push(` ${greenChargeMode(t)}`);
-    }
-    for (const t of greenExportAllowedSlots) {
-      lines.push(` ${greenExportAllowed(t)}`);
-    }
-    for (const t of winterChargeModeSlots) {
-      lines.push(` ${winterChargeMode(t)}`);
-    }
-    for (const t of winterPvExportAllowedSlots) {
-      lines.push(` ${winterPvExportAllowed(t)}`);
     }
     lines.push("");
   }
