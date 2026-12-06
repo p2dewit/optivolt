@@ -18,6 +18,10 @@ const NUMERIC_FIELDS: (keyof Settings)[] = [
   'evMinChargeCurrent_A', 'evMaxChargeCurrent_A', 'evBatteryCapacity_kWh',
   'evChargeEfficiency_percent', 'evMaxSoc_percent', 'evSocValue_cents_per_kWh',
   'evTripSocBuffer_percent',
+  'evRangeGaugeMax_km',
+  'evChargingPowerDeltaThreshold_W',
+  'evObservedChargingCurrent_A',
+  'evPreheatLeadMinutes',
   'extendedHorizonDays', 'energyTax_eur_per_kWh', 'buyCost_eur_per_kWh',
   'sellCost_eur_per_kWh', 'vat_percent',
   'greenExportMargin_percent',
@@ -28,6 +32,8 @@ const NUMERIC_FIELDS: (keyof Settings)[] = [
 const POSITIVE_FIELDS: (keyof Settings)[] = [
   'stepSize_m', 'batteryCapacity_Wh', 'rebalanceHoldHours',
   'evMinChargeCurrent_A', 'evMaxChargeCurrent_A', 'evBatteryCapacity_kWh',
+  'evObservedChargingCurrent_A',
+  'evRangeGaugeMax_km',
   'solverMaxThreads', 'solverTimeLimit_s',
 ];
 
@@ -36,6 +42,8 @@ const NON_NEGATIVE_FIELDS: (keyof Settings)[] = [
   'maxChargePower_W', 'maxDischargePower_W', 'maxGridImport_W', 'maxGridExport_W',
   'batteryCost_cent_per_kWh', 'idleDrain_W',
   'greenExportMargin_percent',
+  'evPreheatLeadMinutes',
+  'evChargingPowerDeltaThreshold_W',
 ];
 
 // Efficiencies divide LP cost coefficients: zero would produce infinite costs.
@@ -48,8 +56,8 @@ const BOOLEAN_FIELDS: (keyof Settings)[] = [
 ];
 
 const STRING_FIELDS: (keyof Settings)[] = [
-  'haUrl', 'haToken', 'evSocSensor', 'evPlugSensor',
-  'evRangeSensor', 'ev12vCurrentSensor', 'ev12vSocSensor', 'ev12vVoltageSensor', 'evSocBmsSensor',
+  'haUrl', 'haToken', 'evSocSensor', 'evPlugSensor', 'evCarLockedEntity', 'evChargeSwitch', 'evAcOutPowerL1Sensor', 'evAcOutPowerL2Sensor',
+  'evVolkswagenChargingStatusSensor', 'evRangeSensor', 'evClimateEntity', 'evOutsideTemperatureSensor', 'evWindowHeatingEntity', 'evPicture',
 ];
 
 const TERMINAL_SOC_VALUATIONS: readonly TerminalSocValuation[] = ['zero', 'min', 'avg', 'max', 'custom'];
@@ -70,6 +78,16 @@ export class SettingsValidationError extends Error {
 }
 
 function validateSettings(s: Settings): Settings {
+  const removedEvSensors = s as Settings & {
+    evSocBmsSensor?: string;
+    ev12vCurrentSensor?: string;
+    ev12vSocSensor?: string;
+    ev12vVoltageSensor?: string;
+  };
+  delete removedEvSensors.evSocBmsSensor;
+  delete removedEvSensors.ev12vCurrentSensor;
+  delete removedEvSensors.ev12vSocSensor;
+  delete removedEvSensors.ev12vVoltageSensor;
   // Drop removed settings on both load and save, including stale client payloads.
   delete (s as Settings & { winterBuyPricePercentile_percent?: number }).winterBuyPricePercentile_percent;
   const removedGreenSettings = s as Settings & {
@@ -125,6 +143,39 @@ function validateSettings(s: Settings): Settings {
     if (typeof s[field] !== 'string') {
       throw new SettingsValidationError(`Invalid setting: ${field} must be a string`);
     }
+  }
+  s.evClimateEntity = s.evClimateEntity.trim();
+  if (s.evChargeSwitch && !/^switch\.[a-z0-9_]+$/.test(s.evChargeSwitch)) {
+    throw new SettingsValidationError('Invalid setting: evChargeSwitch must be a Home Assistant switch entity ID (switch.*)');
+  }
+  for (const [field, value] of [['evAcOutPowerL1Sensor', s.evAcOutPowerL1Sensor], ['evAcOutPowerL2Sensor', s.evAcOutPowerL2Sensor]] as const) {
+    if (value && !/^sensor\.[a-z0-9_]+$/.test(value)) {
+      throw new SettingsValidationError(`Invalid setting: ${field} must be a Home Assistant sensor entity ID (sensor.*)`);
+    }
+  }
+  if (s.evChargingPowerDeltaThreshold_W > 10000) {
+    throw new SettingsValidationError('Invalid setting: evChargingPowerDeltaThreshold_W must be <= 10000');
+  }
+  if (s.evChargingPowerDeltaThreshold_W < 500) {
+    throw new SettingsValidationError('Invalid setting: evChargingPowerDeltaThreshold_W must be at least 500 W');
+  }
+  if (s.evObservedChargingCurrent_A > 32) {
+    throw new SettingsValidationError('Invalid setting: evObservedChargingCurrent_A must be <= 32 A');
+  }
+  if (s.evVolkswagenChargingStatusSensor && !/^(sensor|binary_sensor)\.[a-z0-9_]+$/.test(s.evVolkswagenChargingStatusSensor)) {
+    throw new SettingsValidationError('Invalid setting: evVolkswagenChargingStatusSensor must be a Home Assistant sensor or binary sensor entity ID');
+  }
+  if (s.evClimateEntity && !/^switch\.[a-z0-9_]+$/.test(s.evClimateEntity)) {
+    throw new SettingsValidationError('Invalid setting: evClimateEntity must be a Home Assistant switch entity ID (switch.*)');
+  }
+  if (s.evWindowHeatingEntity && !/^switch\.[a-z0-9_]+$/.test(s.evWindowHeatingEntity)) {
+    throw new SettingsValidationError('Invalid setting: evWindowHeatingEntity must be a Home Assistant switch entity ID (switch.*)');
+  }
+  if (!Number.isInteger(s.evPreheatLeadMinutes) || s.evPreheatLeadMinutes > 180) {
+    throw new SettingsValidationError('Invalid setting: evPreheatLeadMinutes must be an integer from 0 to 180');
+  }
+  if (s.evRangeGaugeMax_km > 1500) {
+    throw new SettingsValidationError('Invalid setting: evRangeGaugeMax_km must be <= 1500');
   }
 
   if (s.chartViewRange !== null && !['standard', 'full'].includes(s.chartViewRange)) {
@@ -224,6 +275,16 @@ export const SETTINGS_SCHEMA_VERSION = 1;
  * so an upgrade after a downgrade cannot re-run migrations on migrated state.
  */
 function migrateSettings(raw: Partial<Settings>): Partial<Settings> {
+  const removedEvSensors = raw as Partial<Settings> & {
+    evSocBmsSensor?: string;
+    ev12vCurrentSensor?: string;
+    ev12vSocSensor?: string;
+    ev12vVoltageSensor?: string;
+  };
+  delete removedEvSensors.evSocBmsSensor;
+  delete removedEvSensors.ev12vCurrentSensor;
+  delete removedEvSensors.ev12vSocSensor;
+  delete removedEvSensors.ev12vVoltageSensor;
   const version = typeof raw.schemaVersion === 'number' ? raw.schemaVersion : 0;
   if (version > SETTINGS_SCHEMA_VERSION) {
     console.warn(`settings.json schemaVersion ${version} is newer than supported ${SETTINGS_SCHEMA_VERSION}; loading best-effort`);

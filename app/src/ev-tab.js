@@ -4,7 +4,7 @@ import { resolvePlanView } from "./plan-view.js";
 import { getPlan } from "./plan-store.js";
 import { mountViewToggles, subscribeViewToggles } from "./view-toggles.js";
 import { rowIndexAtOrAfter } from "./utils.js";
-import { renderEvSensorStatus } from "./ev-settings.js";
+import { getEvDisplayedSocPercent, renderEvSensorStatus } from "./ev-settings.js";
 
 // The non-plan inputs of the last render (elements, step size, EV settings);
 // the plan itself is re-read from the store on replay.
@@ -58,6 +58,22 @@ export function updateEvPanel(els, rows, summary, stepSize_m = 15, evSettings = 
   renderEvPanel({ els, rows, summary, stepSize_m, ev });
 }
 
+/** Redraw only the EV SoC chart when its live sensor value changes. */
+export function refreshEvSocChart(els) {
+  if (!els.evSocChartTab || !lastRenderInputs) return;
+  const plan = getPlan();
+  if (!plan.rows.length) return;
+  const planView = resolvePlanView({
+    rows: plan.rows,
+    stepSize_m: lastRenderInputs.stepSize_m,
+    standardEndMs: plan.standardWindowEndMs,
+  });
+  drawEvSocChartTab(els.evSocChartTab, planView.rows, {
+    ...lastRenderInputs.ev,
+    currentSocPercent: getEvDisplayedSocPercent(els),
+  });
+}
+
 function renderEvPanel({ els, rows, summary, stepSize_m, ev }) {
   const evTotal = summary?.evChargeTotal_kWh ?? 0;
   const hasEv = evTotal > 0;
@@ -104,6 +120,24 @@ function renderEvPanel({ els, rows, summary, stepSize_m, ev }) {
     stepSize_m,
     standardEndMs: getPlan().standardWindowEndMs,
   });
+  const stepHours = Math.max(0, Number(stepSize_m) || 15) / 60;
+  const gridEnergyKWh = planView.rows.reduce((sum, row) =>
+    sum + Math.max(0, Number(row.g2ev) || 0) * stepHours / 1000, 0);
+  const gridCostCents = planView.rows.reduce((sum, row) => {
+    const powerW = Math.max(0, Number(row.g2ev) || 0);
+    const priceCentsPerKWh = Number(row.ic);
+    return sum + (Number.isFinite(priceCentsPerKWh) ? powerW * stepHours / 1000 * priceCentsPerKWh : 0);
+  }, 0);
+  if (els.evChartGridCost) {
+    els.evChartGridCost.textContent = rows.length
+      ? new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR' }).format(gridCostCents / 100)
+      : '—';
+  }
+  if (els.evChartGridRate) {
+    els.evChartGridRate.textContent = gridEnergyKWh > 0.000001
+      ? `${(gridCostCents / gridEnergyKWh).toFixed(2)} c€/kWh`
+      : '—';
+  }
   viewToggles?.update(planView);
 
   if (els.evPowerChart) {
@@ -115,7 +149,13 @@ function renderEvPanel({ els, rows, summary, stepSize_m, ev }) {
       getPlan().pricesKnownUntilMs,
     );
   }
-  if (els.evSocChartTab) drawEvSocChartTab(els.evSocChartTab, planView.rows, ev);
+  if (els.evSocChartTab) {
+    const currentSoc = getEvDisplayedSocPercent(els);
+    drawEvSocChartTab(els.evSocChartTab, planView.rows, {
+      ...ev,
+      currentSocPercent: currentSoc,
+    });
+  }
   renderEvTable(planView.rows.filter(r => (r.ev_soc_percent ?? 0) > 0), els.evScheduleTable, stepSize_m, ev);
 }
 

@@ -175,7 +175,11 @@ export function buildForecastSeries(
  * forecast is missing, does not reach past the actual data, or starts after
  * the actual series ends (a gap would otherwise be zero-filled).
  */
-export function extendSeriesWithForecast(actual: TimeSeries, forecast?: TimeSeries): TimeSeries {
+export function extendSeriesWithForecast(
+  actual: TimeSeries,
+  forecast?: TimeSeries,
+  allowPastGapThroughMs?: number,
+): TimeSeries {
   if (!forecast || !Array.isArray(forecast.values) || forecast.values.length === 0) return actual;
 
   const step = actual.step ?? 15;
@@ -186,7 +190,17 @@ export function extendSeriesWithForecast(actual: TimeSeries, forecast?: TimeSeri
 
   if (!Number.isFinite(actualEndMs) || !Number.isFinite(forecastStartMs) || !Number.isFinite(forecastEndMs)) return actual;
   if (forecastEndMs <= actualEndMs) return actual;
-  if (forecastStartMs > actualEndMs) return actual; // gap between actual and forecast
+  if (forecastStartMs > actualEndMs) {
+    // A feed may refresh its forecast before today's actual price push arrives.
+    // Bridge only when that whole gap is already behind the plan start and the
+    // forecast itself covers that start. The bridged zero slots are historical
+    // and therefore never enter the solve; a future gap remains invalid.
+    const gapIsBeforePlanStart = allowPastGapThroughMs !== undefined
+      && actualEndMs <= allowPastGapThroughMs
+      && forecastStartMs <= allowPastGapThroughMs
+      && forecastEndMs > allowPastGapThroughMs;
+    if (!gapIsBeforePlanStart) return actual;
+  }
 
   const tailSlots = Math.floor((forecastEndMs - actualEndMs) / stepMs);
   if (tailSlots <= 0) return actual;

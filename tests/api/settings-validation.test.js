@@ -67,6 +67,18 @@ describe('POST /settings validation', () => {
     expect(persisted).not.toHaveProperty('bogusKey');
   });
 
+  it('accepts and persists the climate-control switch entity ID', async () => {
+    const res = await request(app)
+      .post('/settings')
+      .send({ evClimateEntity: 'switch.garage_volkswagen_904106_klimaatregeling' });
+
+    expect(res.status).toBe(200);
+    expect(res.body.settings.evClimateEntity).toBe('switch.garage_volkswagen_904106_klimaatregeling');
+    expect(await readPersisted()).toMatchObject({
+      evClimateEntity: 'switch.garage_volkswagen_904106_klimaatregeling',
+    });
+  });
+
   it('filters unknown nested dataSources keys and merges known ones', async () => {
     const res = await request(app)
       .post('/settings')

@@ -170,6 +170,8 @@ export interface PlanRow {
   ev_charge_A: number;  // charge current A (ev_charge / 230, single-phase)
   ev_charge_mode: EvChargeMode;
   ev_soc_percent: number;  // EV SoC %
+  /** EV SoC at the beginning of this slot, before the slot's planned charging. */
+  ev_soc_start_percent?: number;
   /** Resolved EV SoC deadline pinned at this slot, in % of the EV battery. Absent when no target lands here. */
   ev_target_soc_percent?: number;
 }

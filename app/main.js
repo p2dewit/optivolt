@@ -5,7 +5,7 @@ import { initPredictionsTab, reloadStoredForecasts } from "./src/predictions.js"
 import {
   refreshEvSensorStates,
   wireEvSensorInputs,
-} from "./src/ev-settings.js";
+} from "./src/ev-settings.js?v=20261205-redraw-optimization";
 import { createEvScheduleController } from "./src/ev-schedule.js";
 import { mountChartPlaceholders } from "./src/chart-empty.js";
 import { initOptimizerQuickSettings } from "./src/optimizer-quick-settings.js";
@@ -214,7 +214,10 @@ async function boot() {
 
   // Fire-and-forget: fetch HA sensor states so the EV Status card shows current values.
   // Not awaited — HA may be slow or unconfigured; the initial solve should not wait for it.
-  void refreshEvSensorStates(els);
+  void refreshEvSensorStates(els, () => optimizer.refreshEvSocVisuals());
+  window.setInterval(() => {
+    void refreshEvSensorStates(els, () => optimizer.refreshEvSocVisuals());
+  }, 60_000);
 
   // Reveal the cards *before* the first solve. Cards are opacity:0 until
   // revealed, so revealing afterwards left the whole panel blank for the

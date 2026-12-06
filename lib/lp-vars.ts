@@ -41,6 +41,7 @@ export const lpVar = {
   pvToEv:        makeFamily('pv_to_ev'),
   batteryToEv:   makeFamily('battery_to_ev'),
   evOn:          makeFamily('ev_on'),
+  evTopoff:      makeFamily('ev_topoff'),
   evSoc:         makeFamily('ev_soc'),
   startBalance:  makeFamily('start_balance'),
   pvCurtail: makeFamily('pv_curtail'),

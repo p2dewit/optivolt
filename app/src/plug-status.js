@@ -13,11 +13,19 @@ export function getPlugStatus(value) {
   }
 
   // Keep supporting Home Assistant binary sensors as well as numeric plug states.
-  if (["on", "true", "connected"].includes(normalized)) {
+  if (["on", "true", "connected", "aangesloten"].includes(normalized)) {
     return { text: "Connected", connected: true };
   }
-  if (["off", "false", "disconnected"].includes(normalized)) {
+  if (["off", "false", "disconnected", "losgekoppeld"].includes(normalized)) {
     return { text: "Disconnected", connected: false };
   }
   return null;
+}
+
+/** Treat generic HA binary-sensor states as locked, and require numeric state 3 otherwise. */
+export function isPlugConnectedAndLocked(value) {
+  const normalized = String(value ?? "").trim().toLowerCase();
+  const numeric = Number(normalized);
+  if (normalized !== "" && Number.isInteger(numeric) && PLUG_STATUS[numeric]) return numeric === 3;
+  return ["on", "true", "connected", "aangesloten", "connected and locked", "locked and connected", "plugged and locked"].includes(normalized);
 }

@@ -154,6 +154,7 @@ export function initDayActuals(els) {
   let selectedDateKey = null;
   let archiveRange = { minDate: null, maxDate: null };
   let revenue = false;
+  let lastChartSignature = null;
   try { revenue = localStorage.getItem(REVENUE_KEY) === 'true'; } catch { /* Storage can be unavailable in private mode. */ }
   setToggle(els.showActualRevenue, revenue);
   const toggles = mountViewToggles(els.actualViewToggles);
@@ -253,7 +254,11 @@ export function initDayActuals(els) {
     const visibleRows = resolution === '60' ? aggregateRowsHourly(rows, 15) : rows;
     toggles.update({ hasExtended: false, resolution });
     const marker = dayOffset === 0 ? { timestampMs: new Date(payload.observedAt).getTime(), startMs: new Date(payload.start).getTime(), stepMs: resolution === '60' ? 3_600_000 : SLOT_MS } : null;
-    drawFlowsBarStackSigned(els.actualFlows, visibleRows, resolution === '60' ? 60 : 15, null, null, revenue, marker, { splitActualPlanned: true });
+    const chartSignature = JSON.stringify({ resolution, revenue, marker, rows: visibleRows });
+    if (chartSignature !== lastChartSignature) {
+      drawFlowsBarStackSigned(els.actualFlows, visibleRows, resolution === '60' ? 60 : 15, null, null, revenue, marker, { splitActualPlanned: true });
+      lastChartSignature = chartSignature;
+    }
 
     const dayStart = new Date(payload.start).getTime();
     const dayEnd = new Date(payload.end).getTime();

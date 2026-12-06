@@ -175,6 +175,9 @@ export function aggregateRowsHourly(rows, stepSize_m = 15) {
     .map(({ rows: slotRows, hourMs }, bucketIdx) => {
       const last = slotRows[slotRows.length - 1];
       const out = { ...last, tIdx: bucketIdx, timestampMs: hourMs };
+      if (slotRows.some(row => row.ev_soc_start_percent != null)) {
+        out.ev_soc_start_percent = slotRows[0].ev_soc_start_percent;
+      }
       if (slotRows.some(row => row.source)) {
         const sources = new Set(slotRows.map(row => row.source).filter(Boolean));
         out.source = sources.size > 1 ? "mixed" : [...sources][0];

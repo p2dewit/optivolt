@@ -237,6 +237,103 @@ body {
   color: #cbd5e1;
 }
 
+.ev-gauge-track {
+  width: 100%;
+  height: 8px;
+  margin-top: 6px;
+  overflow: hidden;
+  border-radius: 9999px;
+  background: #000;
+}
+
+.ev-gauge-fill {
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  transition: width 250ms ease;
+}
+
+.ev-gauge-fill-soc { background-color: #0284c7; }
+.ev-gauge-fill-range { background-color: #ef4444; }
+
+.ev-gauge-fill-soc.is-charging,
+.ev-gauge-fill-range.is-charging {
+  background-image: repeating-linear-gradient(45deg, var(--gauge-stripe-color) 0 4px, #000 4px 8px);
+  background-size: 18px 18px;
+  animation: ev-gauge-stripes 650ms linear infinite;
+}
+
+.ev-gauge-fill-soc.is-charging { --gauge-stripe-color: #0284c7; }
+.ev-gauge-fill-range.is-charging { --gauge-stripe-color: #ef4444; }
+
+@keyframes ev-gauge-stripes {
+  to { background-position: 18px 0; }
+}
+
+.ev-gauge-scale {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 3px;
+  color: #64748b;
+  font-size: 10px;
+  line-height: 1.2;
+}
+
+:root.dark .ev-gauge-scale { color: #94a3b8; }
+
+.ev-status-switch {
+  display: inline-flex;
+  align-items: center;
+  position: relative;
+  width: 2.5rem;
+  height: 1.4rem;
+  padding: 0;
+  border: 0;
+  border-radius: 9999px;
+  background: #94a3b8;
+  cursor: pointer;
+  appearance: none;
+  transition: background-color 150ms ease, opacity 150ms ease;
+}
+
+.ev-status-switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 1.15rem;
+  height: 1.15rem;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 25%);
+  transition: transform 150ms ease;
+}
+
+.ev-status-switch.is-on { background: #0284c7; }
+.ev-status-switch.is-on .ev-status-switch-thumb { transform: translateX(1.1rem); }
+.ev-status-switch.is-disabled { background: #94a3b8; opacity: 0.45; }
+.ev-status-switch:disabled { cursor: default; }
+
+.ev-picture-row {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  padding: 10px 12px;
+  border-bottom: 1px solid rgb(148 163 184 / 14%);
+}
+
+.ev-picture {
+  display: block;
+  width: 100%;
+  max-height: 180px;
+  object-fit: contain;
+  object-position: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ev-gauge-fill-soc.is-charging,
+  .ev-gauge-fill-range.is-charging { animation: none; }
+}
+
 .btn-quick-set {
   display: inline-flex;
   align-items: center;

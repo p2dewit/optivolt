@@ -4,6 +4,10 @@ import {
   createEvScheduleEntry,
   updateEvScheduleEntry,
   deleteEvScheduleEntry,
+  fetchEvRecurringTargets,
+  createEvRecurringTarget,
+  updateEvRecurringTarget,
+  deleteEvRecurringTarget,
   fetchEvTripPresets,
   saveEvTripPreset,
   deleteEvTripPreset,
@@ -27,6 +31,7 @@ const TYPE_INACTIVE = ["text-slate-500", "dark:text-slate-400"];
 const DEFAULT_TRIP_BUFFER_PERCENT = 20;
 
 const DEFAULT_STEP_M = 15;
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const fmtEntryTime = new Intl.DateTimeFormat([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
 const fmtEntryTimeShort = new Intl.DateTimeFormat([], { hour: "2-digit", minute: "2-digit", hour12: false });
 
@@ -40,6 +45,8 @@ const fmtEntryTimeShort = new Intl.DateTimeFormat([], { hour: "2-digit", minute:
  */
 export function createEvScheduleController({ els, getPlanRows = () => [], onChange = () => {} }) {
   let entries = [];
+  let recurringTargets = [];
+  let recurringDraftId = null;
   // Named trip usage estimates ("Knokke" → 35%), server-owned like the entries themselves.
   let tripPresets = [];
   let namingPreset = false; // the preset row is showing its "save this value as…" name input
@@ -118,6 +125,100 @@ export function createEvScheduleController({ els, getPlanRows = () => [], onChan
       console.error("Failed to load EV schedule entries", error);
     }
     renderList();
+    await loadRecurringTargets();
+  }
+
+  async function loadRecurringTargets() {
+    try {
+      const result = await fetchEvRecurringTargets();
+      if (Array.isArray(result?.targets)) recurringTargets = result.targets;
+    } catch (error) {
+      console.error("Failed to load recurring EV targets", error);
+    }
+    renderRecurringTargets();
+  }
+
+  function renderRecurringTargets() {
+    const list = els.evRecurringTargetsList;
+    if (!list) return;
+    const daysOrder = [1, 2, 3, 4, 5, 6, 0];
+    const targets = [...recurringTargets].sort((a, b) => a.time.localeCompare(b.time));
+    list.innerHTML = targets.length ? targets.map(target => {
+      const days = daysOrder.filter(day => target.weekdays.includes(day)).map(day => WEEKDAYS[day]).join(", ");
+      return `<li data-recurring-id="${escapeHtml(target.id)}" class="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 dark:border-white/10 dark:bg-slate-800/50">
+        <button type="button" data-recurring-edit class="flex flex-1 items-center gap-2 text-left">
+          <span class="w-20 shrink-0 text-xs font-medium text-slate-500 dark:text-slate-400">${escapeHtml(days)}</span>
+          <span class="font-mono text-xs text-slate-600 dark:text-slate-300">${escapeHtml(target.time)} · ${target.soc_percent}%${target.preheat ? " · preheat" : ""}</span>
+        </button>
+        <button type="button" data-recurring-remove title="Remove" aria-label="Remove weekly target" class="shrink-0 text-slate-300 hover:text-red-500 dark:text-slate-600 dark:hover:text-red-400">×</button>
+      </li>`;
+    }).join("") : `<li class="py-1.5 text-xs text-slate-400 dark:text-slate-500">No weekly targets.</li>`;
+    for (const label of els.evRecurringDays?.querySelectorAll("label") ?? []) {
+      const input = label.querySelector("input");
+      const span = label.querySelector("span");
+      span.className = `block rounded px-1 py-1 ${input.checked ? "bg-sky-100 text-sky-700 dark:bg-sky-900/50 dark:text-sky-300" : "text-slate-500 dark:text-slate-400"}`;
+    }
+  }
+
+  function openRecurringEditor(target = null) {
+    recurringDraftId = target?.id ?? null;
+    if (els.evRecurringTime) els.evRecurringTime.value = target?.time ?? "07:30";
+    if (els.evRecurringSoc) els.evRecurringSoc.value = target ? String(target.soc_percent) : "80";
+    if (els.evRecurringPreheat) els.evRecurringPreheat.checked = !!target?.preheat;
+    for (const input of els.evRecurringDays?.querySelectorAll("[data-ev-weekday]") ?? []) {
+      input.checked = target ? target.weekdays.includes(Number(input.dataset.evWeekday)) : false;
+    }
+    if (els.evRecurringDelete) els.evRecurringDelete.classList.toggle("hidden", !target);
+    if (els.evRecurringError) { els.evRecurringError.textContent = ""; els.evRecurringError.classList.add("hidden"); }
+    renderRecurringTargets();
+    els.evRecurringEditor?.classList.remove("hidden");
+  }
+
+  function hideRecurringEditor() {
+    recurringDraftId = null;
+    els.evRecurringEditor?.classList.add("hidden");
+  }
+
+  async function saveRecurringTarget() {
+    const weekdays = [...(els.evRecurringDays?.querySelectorAll("[data-ev-weekday]:checked") ?? [])]
+      .map(input => Number(input.dataset.evWeekday));
+    const soc_percent = Number(els.evRecurringSoc?.value);
+    const time = els.evRecurringTime?.value ?? "";
+    const fail = (message) => {
+      if (els.evRecurringError) { els.evRecurringError.textContent = message; els.evRecurringError.classList.remove("hidden"); }
+    };
+    if (!weekdays.length) { fail("Select at least one day."); return; }
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) { fail("Enter a valid ready-by time."); return; }
+    if (!Number.isFinite(soc_percent) || soc_percent < 0 || soc_percent > 100) { fail("Target SoC must be between 0 and 100%."); return; }
+    if (els.evRecurringPreheat?.checked && !els.evClimateEntity?.value?.trim()) {
+      fail("Configure a Climate control switch entity ID in Settings before enabling preheat."); return;
+    }
+    const payload = {
+      weekdays,
+      time,
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Amsterdam",
+      soc_percent,
+      preheat: !!els.evRecurringPreheat?.checked,
+    };
+    try {
+      const result = recurringDraftId
+        ? await updateEvRecurringTarget(recurringDraftId, payload)
+        : await createEvRecurringTarget(payload);
+      recurringTargets = result.targets ?? recurringTargets;
+      renderRecurringTargets();
+      hideRecurringEditor();
+      onChange(entries);
+    } catch (error) { fail(error?.message || "Could not save weekly target."); }
+  }
+
+  async function removeRecurringTarget(id) {
+    try {
+      const result = await deleteEvRecurringTarget(id);
+      recurringTargets = result.targets ?? recurringTargets;
+      renderRecurringTargets();
+      if (recurringDraftId === id) hideRecurringEditor();
+      onChange(entries);
+    } catch (error) { console.error("Could not delete recurring EV target", error); }
   }
 
   function sortedEntries() {
@@ -458,6 +559,22 @@ export function createEvScheduleController({ els, getPlanRows = () => [], onChan
     els.evEntrySave?.addEventListener("click", saveEntry);
     els.evEntryDelete?.addEventListener("click", () => { if (draft?.id) deleteEntry(draft.id); });
 
+    els.evRecurringAdd?.addEventListener("click", () => openRecurringEditor());
+    els.evRecurringSave?.addEventListener("click", saveRecurringTarget);
+    els.evRecurringCancel?.addEventListener("click", hideRecurringEditor);
+    els.evRecurringDelete?.addEventListener("click", () => { if (recurringDraftId) removeRecurringTarget(recurringDraftId); });
+    els.evRecurringDays?.addEventListener("change", renderRecurringTargets);
+    els.evRecurringTargetsList?.addEventListener("click", (event) => {
+      const li = event.target.closest("[data-recurring-id]");
+      if (!li) return;
+      const id = li.dataset.recurringId;
+      if (event.target.closest("[data-recurring-remove]")) { removeRecurringTarget(id); return; }
+      if (event.target.closest("[data-recurring-edit]")) {
+        const target = recurringTargets.find(item => item.id === id);
+        if (target) openRecurringEditor(target);
+      }
+    });
+
     document.querySelectorAll(".ev-entry-type").forEach((btn) => {
       btn.addEventListener("click", () => setType(btn.dataset.entryType));
     });
@@ -508,6 +625,9 @@ export function createEvScheduleController({ els, getPlanRows = () => [], onChan
     document.addEventListener("keydown", (event) => {
       if (event.key === "Escape" && els.evEntryEditor && !els.evEntryEditor.classList.contains("hidden")) {
         hideEditor();
+      }
+      if (event.key === "Escape" && els.evRecurringEditor && !els.evRecurringEditor.classList.contains("hidden")) {
+        hideRecurringEditor();
       }
     });
   }

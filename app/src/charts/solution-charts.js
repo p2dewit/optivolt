@@ -397,11 +397,20 @@ export function drawFlowsBarStackSigned(canvas, rows, stepSize_m = 15, rebalance
   }
 }
 
-export function drawSocChart(canvas, rows, _stepSize_m = 15, evSettings = null) {
+export function drawSocChart(canvas, rows, _stepSize_m = 15, evSettings = null, currentEvSocPercent = null) {
   const timestampsMs = rows.map(r => r.timestampMs);
   const axis = buildTimeAxisFromTimestamps(timestampsMs);
 
-  const hasEvSoc = rows.some(r => (r.ev_soc_percent ?? 0) > 0);
+  const currentEvSoc = Number(currentEvSocPercent);
+  const hasCurrentEvSoc = Number.isFinite(currentEvSoc) && currentEvSoc >= 0 && currentEvSoc <= 100;
+  const hasEvModel = rows.some(r => r.ev_soc_start_percent != null || (r.ev_soc_percent ?? 0) > 0);
+  const hasEvSoc = hasCurrentEvSoc || hasEvModel;
+  const evSocData = rows.map((row, index) => {
+    if (index === 0 && hasCurrentEvSoc) return currentEvSoc;
+    if (row.ev_soc_start_percent != null) return row.ev_soc_start_percent;
+    if (hasEvModel) return row.ev_soc_percent ?? 0;
+    return hasCurrentEvSoc ? currentEvSoc : row.ev_soc_percent ?? 0;
+  });
 
   const makeSocGradient = (color) => (context) => {
     const { chart } = context;
@@ -429,7 +438,7 @@ export function drawSocChart(canvas, rows, _stepSize_m = 15, evSettings = null) 
   if (hasEvSoc) {
     datasets.push({
       label: "EV SoC (%)",
-      data: rows.map(r => r.ev_soc_percent ?? 0),
+      data: evSocData,
       borderColor: SOLUTION_COLORS.ev_charge,
       backgroundColor: makeSocGradient(SOLUTION_COLORS.ev_charge),
       fill: 'origin',

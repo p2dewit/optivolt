@@ -9,7 +9,7 @@ import { renderTable } from "./table.js";
 import { debounce } from "./utils.js";
 import { saveConfig } from "./config-store.js";
 import { fetchLastPlan, requestRemoteSolve } from "./api/api.js";
-import { updateEvPanel, collectEvSettings, initEvPanelToggles } from "./ev-tab.js";
+import { updateEvPanel, collectEvSettings, initEvPanelToggles, refreshEvSocChart } from "./ev-tab.js";
 import {
   snapshotUI,
   updatePlanMeta,
@@ -27,6 +27,7 @@ import {
   subscribePlan,
 } from "./plan-store.js";
 import { mountViewToggles, subscribeViewToggles } from "./view-toggles.js";
+import { getEvDisplayedSocPercent } from "./ev-settings.js";
 import { renderNowPanel, startNowPanelTicker } from "./now-panel.js";
 import { fetchLiveBlockGuardStatus, refreshLiveBlockGuard as requestLiveBlockGuardRefresh, updateLiveBlockGuardMonitorPlan } from "./api/api.js";
 
@@ -269,7 +270,14 @@ export function createOptimizerController({
     }
 
     try {
-      await persistConfig();
+      const settingsSaved = await persistConfig();
+      if (!settingsSaved) {
+        // Do not run a solve using stale server settings after the user's current
+        // settings failed validation or could not be saved. persistConfig has
+        // already put the specific settings error in the status line.
+        setChartPlaceholders(CHART_PLACEHOLDER_IDLE);
+        return;
+      }
 
       const updateData = !!els.updateDataBeforeRun?.checked;
       const writeToVictron = !!els.pushToVictron?.checked;
@@ -382,7 +390,9 @@ export function createOptimizerController({
       els.flows, chartRows, chartStepSize_m, chartRebalanceWindow, evSettings, els.showNetRevenue?.getAttribute("aria-pressed") === "true",
       null, { dailyGridTotals },
     );
-    deps.drawSocChart(els.soc, rows, cfg.stepSize_m, evSettings);
+    const currentEvSoc = getEvDisplayedSocPercent(els);
+    deps.drawSocChart(els.soc, rows, cfg.stepSize_m, evSettings,
+      currentEvSoc);
     deps.drawPricesStepLines(els.prices, rows, cfg.stepSize_m, getPlan().pricesKnownUntilMs);
     deps.drawLoadPvGrouped(els.loadpv, rows, cfg.stepSize_m);
     renderScheduleTable(planView);
@@ -526,5 +536,13 @@ export function createOptimizerController({
     queuePersistSnapshot,
     renderScheduleTable,
     renderVisuals,
+    refreshEvSocVisuals() {
+      const plan = getPlan();
+      if (!plan.rows.length) return;
+      const cfg = getVizConfig();
+      const planView = currentPlanView();
+      deps.drawSocChart(els.soc, planView.rows, cfg.stepSize_m, getEvSettings(), getEvDisplayedSocPercent(els));
+      refreshEvSocChart(els);
+    },
   };
 }

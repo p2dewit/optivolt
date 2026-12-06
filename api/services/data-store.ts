@@ -5,6 +5,7 @@ import { bumpSolverInputsVersion } from './solver-inputs-version.ts';
 import type { Data, TimeSeries } from '../types.ts';
 import { validatePredictionAdjustment } from './prediction-adjustments.ts';
 import { validateEvScheduleEntry } from './ev-schedule-entries.ts';
+import { validateEvRecurringTarget } from './ev-recurring-targets.ts';
 import { recordFullSocObservation } from './rebalance-nudge.ts';
 
 const DATA_DIR = resolveDataDir();
@@ -63,6 +64,10 @@ export function validateData(d: Data): Data {
     for (const entry of d.evScheduleEntries) {
       validateEvScheduleEntry(entry);
     }
+  }
+  if (d.evRecurringTargets !== undefined) {
+    if (!Array.isArray(d.evRecurringTargets)) throw new Error('Invalid evRecurringTargets: must be an array');
+    for (const rule of d.evRecurringTargets) validateEvRecurringTarget(rule);
   }
   if (d.evLastState !== undefined) {
     const s = d.evLastState;

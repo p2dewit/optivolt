@@ -2,7 +2,7 @@
 
 ## Changes in this fork — OptiVolt DESS
 
-This fork is based on [bmesuere/optivolt](https://github.com/bmesuere/optivolt), starting from upstream commit `410a954`. The additions below describe this personal fork. Version **3.0** in the page header identifies the current release.
+This fork is based on [bmesuere/optivolt](https://github.com/bmesuere/optivolt), starting from upstream commit `410a954`. The additions below describe this personal fork. Version **3.0.1** in the page header identifies the current release.
 
 ## HiGHS 1.15.1 and parallel solving
 
@@ -38,7 +38,7 @@ Battery SoC, Energy Prices (including DA and 2DA reliability indicators), and Pr
 
 ### Prices, strategies, and returns
 
-- **Price sources:** Choose **Victron VRM** to use DESS prices, or **API** to use current prices pushed from Home Assistant and the configured Price Forecast URL. In API mode the optimizer uses the same all-in series shown in Energy Prices and does not fetch prices from VRM.
+- **Price sources:** Choose **Victron VRM** to use DESS prices, or **API** to use current prices pushed from Home Assistant and the configured Price Forecast URL. If the HA push is late or missing, OptiVolt fills uncovered published Dutch day-ahead slots from ENTSO-E (when `EPEXPREDICTOR_ENTSOE_API_KEY` is configured) or Energy-Charts. The fallback fills gaps only; existing pushed prices remain authoritative, and the same OptiVolt tariff settings are applied. It does not confuse published prices with EpexPredictor's predicted forecast. In API mode the optimizer does not fetch prices from VRM.
 - **All-in tariffs:** Energy tax, import surcharge, selling costs, VAT, and a net-metering option are applied centrally to HA/API prices and price forecasts. The base price series are retained so that tariff changes can be reapplied without double counting. Tariff settings use €/kWh; price series use cents/kWh.
 - **Import:** `(base price + import surcharge + energy tax) × VAT factor`. **Export:** `(base price − selling costs + any energy tax under net metering) × VAT factor`, with amounts converted to the same unit. This is the implemented calculation; enter values that match your own contract.
 - **New API prices refresh the plan:** saving the settings triggers a new calculation. This automatic recalculation does not write a plan to Victron.
@@ -157,6 +157,7 @@ By default the server listens on `http://localhost:3000`.
 - `HOST` (default `0.0.0.0`), `PORT` (default `3000`)
 - `DATA_DIR` (default `<repo>/data`); stores `settings.json`, `data.json`, and `prediction-config.json`
 - `VRM_INSTALLATION_ID`, `VRM_TOKEN` (enable VRM refresh routes)
+- `EPEXPREDICTOR_ENTSOE_API_KEY` (optional; reuses the ENTSO-E token configured for EpexPredictor to retrieve published prices; Energy-Charts is used if it is absent or unavailable)
 - `MQTT_HOST`, `MQTT_PORT`, `MQTT_USERNAME`, `MQTT_PASSWORD` (optional; required to push Dynamic ESS schedules)
 
 Create a `.env.local` file in the project root to set these variables for local development.
@@ -271,9 +272,25 @@ Note that only the first 4 slots are ever pushed to Victron — the extra days
 influence *today's* decisions (e.g. charging the EV during tomorrow's cheap
 valley instead of tonight) without changing what gets written to hardware.
 
-### 6. EV Charger Control via REST Sensor (Optional)
+### 6. EV Charger Control (Optional)
 
-Poll the `/ev/current` endpoint every minute to get the current slot's EV charging decision. Add this to your HA `configuration.yaml`:
+To let OptiVolt operate the charger enable switch, enable EV charging and set
+**Charge switch entity ID** in Settings to a Home Assistant `switch.*` entity.
+OptiVolt checks the current valid plan every 30 seconds and turns the switch on
+when the plan calls for EV charging. It turns it off when the current plan calls
+for no charging or the plan is invalid or expired. It sends **no command at
+all** unless the configured plug sensor reports connected and locked (the
+existing numeric plug mapping uses state `3` for this). A sensor that reports
+connection without lock status is not sufficient. Normal plan-driven changes
+use a 60-second stable-target delay and a two-minute minimum interval between
+switch commands to avoid rapid on/off cycling. Disabling EV Charging requests
+an off command as well, subject to the same connected-and-locked requirement.
+Home Assistant credentials need permission to control the switch.
+
+If a custom Home Assistant automation controls charge rate, the `/ev/current`
+endpoint remains available to provide the current slot's desired charging mode,
+current and power split. Poll it every minute and expose the result as REST
+sensors by adding this to HA's `configuration.yaml`:
 
 ```yaml
 rest:

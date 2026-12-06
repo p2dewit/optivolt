@@ -110,6 +110,15 @@ export function drawEvPowerChart(canvas, rows, _stepSize_m = 15, evSettings = {}
 export function drawEvSocChartTab(canvas, rows, evSettings = {}) {
   const timestampsMs = rows.map(r => r.timestampMs);
   const axis = buildTimeAxisFromTimestamps(timestampsMs);
+  const currentEvSoc = Number(evSettings?.currentSocPercent);
+  const hasCurrentEvSoc = Number.isFinite(currentEvSoc) && currentEvSoc >= 0 && currentEvSoc <= 100;
+  const hasEvModel = rows.some(r => r.ev_soc_start_percent != null || (r.ev_soc_percent ?? 0) > 0);
+  const evSocData = rows.map((row, index) => {
+    if (index === 0 && hasCurrentEvSoc) return currentEvSoc;
+    if (row.ev_soc_start_percent != null) return row.ev_soc_start_percent;
+    if (hasEvModel) return row.ev_soc_percent ?? 0;
+    return hasCurrentEvSoc ? currentEvSoc : row.ev_soc_percent ?? 0;
+  });
 
   const plugins = [
     makeEvAwayBandPlugin(rows, evSettings?.trips),
@@ -124,7 +133,7 @@ export function drawEvSocChartTab(canvas, rows, evSettings = {}) {
       labels: axis.labels,
       datasets: [{
         label: "EV SoC (%)",
-        data: rows.map(r => r.ev_soc_percent ?? 0),
+        data: evSocData,
         borderColor: SOLUTION_COLORS.ev_charge,
         backgroundColor: SOLUTION_COLORS.ev_charge,
         borderWidth: 2,

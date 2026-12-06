@@ -1,6 +1,7 @@
 import { HttpError } from '../http-errors.ts';
 import { extractWindow, extendSeriesWithForecast, getForecastTimeRange, getQuarterStart } from '../../lib/time-series-utils.ts';
 import { buildEvConfig } from './ev-config-builder.ts';
+import { expandEvRecurringTargets } from './ev-recurring-targets.ts';
 import { buildGreenExportPriceFloors } from './green-strategy.ts';
 import { getEffectiveHorizonDays, getWinterHorizonEndMs, WINTER_TRAILING_TOLERANCE_MS } from './winter-strategy.ts';
 import type { SolverConfig, TimeSeries } from '../../lib/types.ts';
@@ -38,19 +39,20 @@ export function buildSolverConfigFromSettings(
   evState?: { pluggedIn: boolean; soc_percent: number },
 ): { cfg: SolverConfig; pricesKnownUntilMs?: number } {
   if (settings.dataSources.prices === 'api' && (!data.importPriceBase || !data.exportPriceBase)) {
-    throw new HttpError(422, 'Waiting for Home Assistant/API buy and sell prices; push both price series before recomputing.');
+    throw new HttpError(422, 'Waiting for Home Assistant/API buy and sell prices; the published EPEX fallback could not provide price data.');
   }
 
-  // Extended horizon: append forecast prices past the end of the actual price
-  // series. Actual values always win — the forecast never overrides them, and
-  // pricesKnownUntilMs marks where actuals end so the UI can flag the rest.
+  // Extend actual prices with forecast prices. Actual values always win where
+  // available. If today's actual push has not arrived, allow the forecast to
+  // bridge a gap only when that gap is fully behind this plan's start and the
+  // forecast covers now. Never bridge a missing future price window.
   let importPrice = data.importPrice;
   let exportPrice = data.exportPrice;
   let pricesKnownUntilMs: number | undefined;
   const effectiveHorizonDays = getEffectiveHorizonDays(settings);
   if (effectiveHorizonDays > 0) {
-    importPrice = extendSeriesWithForecast(data.importPrice, data.importPriceForecast);
-    exportPrice = extendSeriesWithForecast(data.exportPrice, data.exportPriceForecast);
+    importPrice = extendSeriesWithForecast(data.importPrice, data.importPriceForecast, nowMs);
+    exportPrice = extendSeriesWithForecast(data.exportPrice, data.exportPriceForecast, nowMs);
     if (importPrice !== data.importPrice || exportPrice !== data.exportPrice) {
       pricesKnownUntilMs = Math.min(getSeriesEndMs(data.importPrice), getSeriesEndMs(data.exportPrice));
     }
@@ -229,7 +231,13 @@ export function buildSolverConfigFromSettings(
     // callers that want to cap the start range.
   }
 
-  const ev = buildEvConfig(settings, data.evScheduleEntries ?? [], evState, nowMs, base.load_W.length);
+  const evDeadlineMs = nowMs + base.load_W.length * settings.stepSize_m * 60_000;
+  const recurringTargets = expandEvRecurringTargets(data.evRecurringTargets ?? [], nowMs, evDeadlineMs);
+  // Model charging availability as open for planning so recurring ready-by targets
+  // remain visible even while the car is unplugged. Keep the actual `evState`
+  // untouched: live charging control still checks the real cable state separately.
+  const evPlanningState = evState ? { ...evState, pluggedIn: true } : undefined;
+  const ev = buildEvConfig(settings, [...(data.evScheduleEntries ?? []), ...recurringTargets], evPlanningState, nowMs, base.load_W.length);
   if (ev) base.ev = ev;
 
   // Only meaningful when forecast slots actually made it into the window.

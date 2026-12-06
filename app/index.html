@@ -38,7 +38,7 @@
   <header class="border-b border-white/60 dark:border-white/5 bg-white/70 dark:bg-slate-900/60 backdrop-blur">
     <div class="relative mx-auto w-full max-w-7xl px-4 py-2 sm:py-3 flex items-center justify-between">
       <h1 class="text-2xl font-bold tracking-tight shrink-0">Optivolt <span
-          class="text-xl font-normal text-slate-400 dark:text-slate-500">DESS</span> <span id="app-version" class="text-sm font-normal text-slate-400 dark:text-slate-500" style="position: relative; top: -0.5em;" aria-label="Version 3.0">3.0</span></h1>
+          class="text-xl font-normal text-slate-400 dark:text-slate-500">DESS</span> <span id="app-version" class="text-xs font-normal text-slate-400 dark:text-slate-500" style="position: relative; top: -0.5em;" aria-label="Version 3.0.1">3.0.1</span></h1>
       <div class="flex items-center gap-2">
         <nav role="tablist" class="sm:absolute sm:left-1/2 sm:-translate-x-1/2">
           <div class="flex rounded-full bg-slate-100 p-0.5 dark:bg-slate-800">
@@ -1063,35 +1063,83 @@
                 class="form-input font-mono text-xs" data-no-autosolve data-settings-input />
               <span id="ev-soc-value" class="mt-1 block text-xs text-slate-500 dark:text-slate-400"></span>
             </label>
-            <label class="block text-sm">SoC BMS sensor entity ID
-              <input id="ev-soc-bms-sensor" type="text" placeholder="sensor.ev_bms_soc"
-                class="form-input font-mono text-xs" data-no-autosolve data-settings-input />
-              <span id="ev-soc-bms-value" class="mt-1 block text-xs text-slate-500 dark:text-slate-400"></span>
-            </label>
             <label class="block text-sm">Plug sensor entity ID
               <input id="ev-plug-sensor" type="text" placeholder="binary_sensor.ev_charger_plug"
                 class="form-input font-mono text-xs" data-no-autosolve data-settings-input />
               <span id="ev-plug-value" class="mt-1 block text-xs text-slate-500 dark:text-slate-400"></span>
+            </label>
+            <label class="block text-sm">Car Locked entity ID
+              <input id="ev-car-locked-entity" type="text" placeholder="binary_sensor.car_locked"
+                class="form-input font-mono text-xs" data-no-autosolve data-settings-input />
+              <span id="ev-car-locked-value" class="mt-1 block text-xs text-slate-500 dark:text-slate-400"></span>
+            </label>
+            <label class="block text-sm">Charge button entity ID
+              <input id="ev-charge-switch" type="text" placeholder="switch.carport_autolader"
+                class="form-input font-mono text-xs" data-no-autosolve data-settings-input />
+              <span id="ev-charge-switch-value" class="mt-1 block text-xs text-slate-500 dark:text-slate-400"></span>
+              <span class="mt-1 block text-xs text-slate-500 dark:text-slate-400">OptiVolt sends one short ON pulse to this momentary button to start or stop charging. It never uses the button’s reset state as the charging status.</span>
+            </label>
+            <label class="block text-sm">Victron AC-OUT power L1 entity ID
+              <input id="ev-ac-out-power-l1-sensor" type="text" placeholder="sensor.gx_device_consumption_power_l1_2"
+                class="form-input font-mono text-xs" data-no-autosolve data-settings-input />
+              <span id="ev-ac-out-power-l1-value" class="mt-1 block text-xs text-slate-500 dark:text-slate-400"></span>
+            </label>
+            <label class="block text-sm">Victron AC-OUT power L2 entity ID
+              <input id="ev-ac-out-power-l2-sensor" type="text" placeholder="sensor.gx_device_consumption_power_l2_2"
+                class="form-input font-mono text-xs" data-no-autosolve data-settings-input />
+              <span id="ev-ac-out-power-l2-value" class="mt-1 block text-xs text-slate-500 dark:text-slate-400"></span>
+            </label>
+            <label class="block text-sm">EV charging power increase threshold (W)
+              <input id="ev-charging-power-delta-threshold" type="number" min="500" max="10000" step="50"
+                class="form-input" data-no-autosolve data-settings-input />
+              <span class="mt-1 block text-xs text-slate-500 dark:text-slate-400">Both AC-OUT phases must rise together by this combined amount to confirm charging. A drop to 65% of this threshold confirms charging stopped.</span>
+            </label>
+            <label class="block text-sm">Actual EV charging current (A)
+              <input id="ev-observed-charging-current" type="number" min="1" max="32" step="0.5"
+                class="form-input" data-no-autosolve data-settings-input />
+              <span class="mt-1 block text-xs text-slate-500 dark:text-slate-400">Used to estimate the car’s rising SoC between delayed Volkswagen updates. Default: 10 A.</span>
+            </label>
+            <label class="block text-sm">Volkswagen charging status entity ID (optional)
+              <input id="ev-volkswagen-charging-status-sensor" type="text" placeholder="binary_sensor.garage_volkswagen_904106_aan_het_laden"
+                class="form-input font-mono text-xs" data-no-autosolve data-settings-input />
+              <span id="ev-volkswagen-charging-status-value" class="mt-1 block text-xs text-slate-500 dark:text-slate-400"></span>
+              <span class="mt-1 block text-xs text-slate-500 dark:text-slate-400">Used only to measure Volkswagen update delay after Victron confirms a power change.</span>
+            </label>
+            <label class="block text-sm">Climate control switch entity ID
+              <input id="ev-climate-entity" type="text" placeholder="switch.ev_climate_control"
+                class="form-input font-mono text-xs" data-no-autosolve data-settings-input />
+              <span id="ev-climate-value" class="mt-1 block text-xs text-slate-500 dark:text-slate-400"></span>
+              <span class="mt-1 block text-xs text-slate-500 dark:text-slate-400">OptiVolt toggles this Home Assistant switch to preheat the car for recurring weekly targets.</span>
+            </label>
+            <label class="block text-sm">Preheat lead time (minutes)
+              <input id="ev-preheat-lead-minutes" type="number" min="0" max="180" step="5" value="30"
+                class="form-input" data-no-autosolve data-settings-input />
+              <span class="mt-1 block text-xs text-slate-500 dark:text-slate-400">Climate control starts this long before a recurring target time.</span>
+            </label>
+            <label class="block text-sm">Outside temperature entity ID
+              <input id="ev-outside-temperature-sensor" type="text" placeholder="sensor.outside_temperature"
+                class="form-input font-mono text-xs" data-no-autosolve data-settings-input />
+              <span id="ev-outside-temperature-value" class="mt-1 block text-xs text-slate-500 dark:text-slate-400"></span>
+            </label>
+            <label class="block text-sm">Window heating entity ID
+              <input id="ev-window-heating-entity" type="text" placeholder="switch.window_heating"
+                class="form-input font-mono text-xs" data-no-autosolve data-settings-input />
+              <span id="ev-window-heating-value" class="mt-1 block text-xs text-slate-500 dark:text-slate-400"></span>
             </label>
             <label class="block text-sm">Range entity ID
               <input id="ev-range-sensor" type="text" placeholder="sensor.ev_range"
                 class="form-input font-mono text-xs" data-no-autosolve data-settings-input />
               <span id="ev-range-value" class="mt-1 block text-xs text-slate-500 dark:text-slate-400"></span>
             </label>
-            <label class="block text-sm">12V Current entity ID
-              <input id="ev-12v-current-sensor" type="text" placeholder="sensor.ev_12v_current"
-                class="form-input font-mono text-xs" data-no-autosolve data-settings-input />
-              <span id="ev-12v-current-value" class="mt-1 block text-xs text-slate-500 dark:text-slate-400"></span>
+            <label class="block text-sm">Range gauge maximum (km)
+              <input id="ev-range-gauge-max" type="number" min="1" max="1500" step="1" value="300"
+                class="form-input" data-no-autosolve data-settings-input />
+              <span class="mt-1 block text-xs text-slate-500 dark:text-slate-400">The Range bar is full at this estimated driving range.</span>
             </label>
-            <label class="block text-sm">12V Battery SoC entity ID
-              <input id="ev-12v-soc-sensor" type="text" placeholder="sensor.ev_12v_battery_soc"
+            <label class="block text-sm">EV picture
+              <input id="ev-picture" type="text" placeholder="black-e-golf.png or https://example.com/car.png"
                 class="form-input font-mono text-xs" data-no-autosolve data-settings-input />
-              <span id="ev-12v-soc-value" class="mt-1 block text-xs text-slate-500 dark:text-slate-400"></span>
-            </label>
-            <label class="block text-sm">12V Battery Voltage entity ID
-              <input id="ev-12v-voltage-sensor" type="text" placeholder="sensor.ev_12v_battery_voltage"
-                class="form-input font-mono text-xs" data-no-autosolve data-settings-input />
-              <span id="ev-12v-voltage-value" class="mt-1 block text-xs text-slate-500 dark:text-slate-400"></span>
+              <span class="mt-1 block text-xs text-slate-500 dark:text-slate-400">Enter an image URL or a filename from app/ev-images. WebP is preferred; a matching transparent PNG is tried if a WebP cannot load.</span>
             </label>
           </div>
         </section>
@@ -1204,6 +1252,47 @@
 
             <ul id="ev-schedule-entries-list" class="space-y-1.5"></ul>
 
+            <div class="mt-4 border-t border-slate-200 pt-3 dark:border-white/10">
+              <div class="mb-2 flex items-center justify-between">
+                <span class="text-xs font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">Weekly ready-by targets</span>
+                <button id="ev-recurring-add" type="button" class="text-xs font-medium text-sky-600 hover:text-sky-700 dark:text-sky-400">+ Add weekly target</button>
+              </div>
+              <ul id="ev-recurring-targets-list" class="space-y-1.5"></ul>
+              <div id="ev-recurring-editor" class="hidden mt-3 space-y-3 rounded-lg border border-slate-200 bg-slate-50/70 p-3 dark:border-white/10 dark:bg-slate-800/40">
+                <div id="ev-recurring-days" class="grid grid-cols-7 gap-1">
+                  <label class="text-center text-[10px]"><input type="checkbox" data-ev-weekday="1" class="sr-only"><span>Mon</span></label>
+                  <label class="text-center text-[10px]"><input type="checkbox" data-ev-weekday="2" class="sr-only"><span>Tue</span></label>
+                  <label class="text-center text-[10px]"><input type="checkbox" data-ev-weekday="3" class="sr-only"><span>Wed</span></label>
+                  <label class="text-center text-[10px]"><input type="checkbox" data-ev-weekday="4" class="sr-only"><span>Thu</span></label>
+                  <label class="text-center text-[10px]"><input type="checkbox" data-ev-weekday="5" class="sr-only"><span>Fri</span></label>
+                  <label class="text-center text-[10px]"><input type="checkbox" data-ev-weekday="6" class="sr-only"><span>Sat</span></label>
+                  <label class="text-center text-[10px]"><input type="checkbox" data-ev-weekday="0" class="sr-only"><span>Sun</span></label>
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                  <label class="block text-xs text-slate-500 dark:text-slate-400">Ready by
+                    <input id="ev-recurring-time" type="time" class="form-input" step="900">
+                  </label>
+                  <label class="block text-xs text-slate-500 dark:text-slate-400">Target SoC (%)
+                    <input id="ev-recurring-soc" type="number" min="0" max="100" step="1" class="form-input">
+                  </label>
+                </div>
+                <label class="toggle">
+                  <input id="ev-recurring-preheat" type="checkbox">
+                  <span class="toggle-knob"></span>
+                  <span class="text-sm text-slate-600 dark:text-slate-400">Preheat using climate control</span>
+                </label>
+                <p class="text-xs text-slate-500 dark:text-slate-400">The optimizer meets this target at the lowest available charging cost. Preheating starts the configured climate entity before the ready-by time and stops it at that time; the cable must be connected and locked.</p>
+                <p id="ev-recurring-error" class="hidden text-xs text-red-600 dark:text-red-400"></p>
+                <div class="flex items-center gap-2">
+                  <button id="ev-recurring-delete" type="button" class="hidden text-xs font-medium text-red-600 dark:text-red-400">Delete</button>
+                  <div class="ml-auto flex gap-2">
+                    <button id="ev-recurring-cancel" type="button" class="rounded-md px-3 py-1.5 text-xs font-medium text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-700">Cancel</button>
+                    <button id="ev-recurring-save" type="button" class="rounded-md bg-sky-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-700">Save</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
             <!-- Inline add/edit editor -->
             <div id="ev-entry-editor" class="hidden mt-3 space-y-3 rounded-lg border border-slate-200 bg-slate-50/70 p-3 dark:border-white/10 dark:bg-slate-800/40">
               <div class="grid grid-cols-4 gap-1 rounded-lg bg-slate-100 p-1 dark:bg-slate-700/60">
@@ -1289,33 +1378,67 @@
 
         <!-- Plan summary -->
         <div class="mt-4 summary-panel">
+          <div id="ev-tab-picture-row" class="hidden ev-picture-row">
+            <img id="ev-tab-picture" class="ev-picture" alt="Electric vehicle" />
+          </div>
           <div id="ev-tab-current-soc-row" class="hidden border-b border-slate-100 dark:border-white/5">
-            <div class="grid grid-cols-2">
-              <div id="ev-tab-soc-row" class="hidden px-3 py-2.5 border-r border-slate-100 dark:border-white/5">
+            <div id="ev-tab-soc-row" class="hidden px-3 py-2.5 border-b border-slate-100 dark:border-white/5">
+              <div class="flex items-baseline justify-between gap-3">
                 <div class="stat-label mb-0.5">Current SoC</div>
                 <div id="ev-tab-current-soc" class="stat-value">—</div>
               </div>
-              <div id="ev-tab-plug-row" class="hidden px-3 py-2.5">
-                <div class="stat-label mb-0.5">Plug</div>
-                <div id="ev-tab-plug-status" class="stat-value">—</div>
-              </div>
+              <div class="ev-gauge-track" aria-hidden="true"><div id="ev-tab-soc-fill" class="ev-gauge-fill ev-gauge-fill-soc"></div></div>
+              <div class="ev-gauge-scale"><span>0%</span><span>100%</span></div>
             </div>
-            <div class="grid grid-cols-2 border-t border-slate-100 dark:border-white/5">
-              <div id="ev-tab-range-row" class="hidden px-3 py-2.5 border-r border-slate-100 dark:border-white/5">
+            <div id="ev-tab-range-row" class="hidden px-3 py-2.5 border-b border-slate-100 dark:border-white/5">
+              <div class="flex items-baseline justify-between gap-3">
                 <div class="stat-label mb-0.5">Range</div>
                 <div id="ev-tab-range" class="stat-value">—</div>
               </div>
-              <div id="ev-tab-12v-current-row" class="hidden px-3 py-2.5">
-                <div class="stat-label mb-0.5">12V Current</div>
-                <div id="ev-tab-12v-current" class="stat-value">—</div>
+              <div class="ev-gauge-track" aria-hidden="true"><div id="ev-tab-range-fill" class="ev-gauge-fill ev-gauge-fill-range"></div></div>
+              <div class="ev-gauge-scale"><span>0%</span><span>100%</span></div>
+            </div>
+            <div id="ev-tab-charge-event" class="hidden px-3 py-2 text-xs font-medium text-slate-500 dark:text-slate-400"></div>
+            <div class="grid grid-cols-2">
+              <div id="ev-tab-sensors-col" class="hidden border-r border-slate-100 dark:border-white/5">
+                <div id="ev-tab-plug-row" class="hidden px-3 py-2.5">
+                  <div class="stat-label mb-0.5">Charging cable</div>
+                  <div id="ev-tab-plug-status" class="stat-value">—</div>
+                </div>
+                <div id="ev-tab-outside-temperature-row" class="hidden mt-3 border-t border-slate-100 px-3 pt-2.5 dark:border-white/5">
+                  <div class="stat-label mb-0.5">Outside temperature</div>
+                  <div id="ev-tab-outside-temperature" class="stat-value">—</div>
+                </div>
               </div>
-              <div id="ev-tab-12v-soc-row" class="hidden px-3 py-2.5 border-t border-r border-slate-100 dark:border-white/5">
-                <div class="stat-label mb-0.5">12V Battery SoC</div>
-                <div id="ev-tab-12v-soc" class="stat-value">—</div>
-              </div>
-              <div id="ev-tab-12v-voltage-row" class="hidden px-3 py-2.5 border-t border-slate-100 dark:border-white/5">
-                <div class="stat-label mb-0.5">12V Battery Voltage</div>
-                <div id="ev-tab-12v-voltage" class="stat-value">—</div>
+              <div id="ev-tab-switches-col" class="hidden px-3 py-2.5">
+                <div id="ev-tab-charging-row" class="hidden">
+                  <div class="stat-label mb-1">Charging</div>
+                  <div class="flex items-center gap-2">
+                    <button id="ev-tab-charging" class="ev-status-switch is-disabled" type="button" role="switch" aria-checked="false" aria-disabled="true" aria-label="Toggle charging" disabled>
+                      <span class="ev-status-switch-thumb"></span>
+                    </button>
+                    <span id="ev-tab-charging-value" class="stat-value">—</span>
+                  </div>
+                  <div id="ev-tab-charging-override" class="hidden mt-1 text-xs text-amber-600 dark:text-amber-400"></div>
+                </div>
+                <div id="ev-tab-charger-row" class="hidden mt-3 border-t border-slate-100 pt-2.5 dark:border-white/5">
+                  <div class="stat-label mb-1">Charger</div>
+                  <div class="flex items-center gap-2">
+                    <button id="ev-tab-charger" class="ev-status-switch" type="button" role="switch" aria-checked="false" aria-label="Correct tracked charger state; no pulse sent" title="Corrects OptiVolt's tracked state only; it does not send a Shelly pulse">
+                      <span class="ev-status-switch-thumb"></span>
+                    </button>
+                    <span id="ev-tab-charger-value" class="stat-value">Off</span>
+                  </div>
+                </div>
+                <div id="ev-tab-preheat-row" class="hidden mt-3 border-t border-slate-100 pt-2.5 dark:border-white/5">
+                  <div class="stat-label mb-1">Preheat</div>
+                  <div class="flex items-center gap-2">
+                    <button id="ev-tab-preheat" class="ev-status-switch" type="button" role="switch" aria-checked="false" aria-label="Toggle preheat">
+                      <span class="ev-status-switch-thumb"></span>
+                    </button>
+                    <span id="ev-tab-preheat-value" class="stat-value">—</span>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -1380,6 +1503,16 @@
         <div class="h-52 w-full chart-wrap" data-chart-empty="Run the optimizer to see results">
           <canvas id="ev-power-chart" class="h-full w-full"></canvas>
         </div>
+        <div class="mt-3 grid grid-cols-2 gap-3 border-t border-slate-100 pt-3 dark:border-white/5">
+          <div>
+            <div class="stat-label mb-0.5">Grid charging cost</div>
+            <div id="ev-chart-grid-cost" class="stat-value">—</div>
+          </div>
+          <div class="text-right">
+            <div class="stat-label mb-0.5">Average import price</div>
+            <div id="ev-chart-grid-rate" class="stat-value">—</div>
+          </div>
+        </div>
       </div>
       <div class="card">
         <h3 class="mb-3 sidebar-label">EV battery SoC</h3>
@@ -1420,7 +1553,7 @@
   </template>
 
   <!-- App -->
-  <script type="module" src="./main.js"></script>
+  <script type="module" src="./main.js?v=20261205-redraw-optimization"></script>
   <script type="module" src="./src/theme.js"></script>
 
 </body>

@@ -11,9 +11,11 @@ import { loadData, saveData } from './data-store.ts';
 import { applyPredictionAdjustmentsToData, pruneExpiredPredictionAdjustments } from './prediction-adjustments.ts';
 import { normalizeEvScheduleEntries, recordEvLastState } from './ev-schedule-entries.ts';
 import { fetchHaEntityState } from './ha-client.ts';
+import { loadEvChargeState } from './ev-charge-state-store.ts';
 import { getQuarterStart } from '../../lib/time-series-utils.ts';
 import { refreshSeriesFromVrmAndPersist } from './vrm-refresh.ts';
 import { refreshPriceForecastAndPersist } from './price-forecast-service.ts';
+import { refreshPublishedPriceFallback } from './published-price-fallback.ts';
 import { isDynamicEssScheduleValid, setDynamicEssSchedule } from './mqtt-service.ts';
 import { getRebalanceNudge, recordFullSocObservation, type RebalanceNudge } from './rebalance-nudge.ts';
 import { getSolverInputsVersion } from './solver-inputs-version.ts';
@@ -124,11 +126,23 @@ async function readEvStateFromHa(settings: Settings): Promise<EvLiveState | unde
   if (!settings.evEnabled || !settings.evSocSensor || !settings.evPlugSensor) return undefined;
   try {
     const [socEntity, plugEntity] = await Promise.all([
-      fetchHaEntityState({ haUrl: settings.haUrl, haToken: settings.haToken, entityId: settings.evSocSensor }),
+      fetchHaEntityState({ haUrl: settings.haUrl, haToken: settings.haToken, entityId: settings.evSocSensor }).catch(() => null),
       fetchHaEntityState({ haUrl: settings.haUrl, haToken: settings.haToken, entityId: settings.evPlugSensor }),
     ]);
     // Clamp so a misreporting sensor (e.g. 255 for "unknown") cannot distort the plan; NaN passes through.
-    const soc_percent = Math.min(100, Math.max(0, parseFloat(socEntity.state)));
+    const parsedHaSoc = socEntity ? parseFloat(socEntity.state) : Number.NaN;
+    const haSoc = Number.isFinite(parsedHaSoc) ? Math.min(100, Math.max(0, parsedHaSoc)) : Number.NaN;
+    const chargeState = await loadEvChargeState();
+    const sensorUpdatedAtMs = Date.parse(socEntity?.last_updated ?? '');
+    const estimateUpdatedAtMs = Date.parse(chargeState.socUpdatedAt ?? '');
+    const sensorIsOlderThanEstimate = Number.isFinite(sensorUpdatedAtMs)
+      && Number.isFinite(estimateUpdatedAtMs)
+      && sensorUpdatedAtMs <= estimateUpdatedAtMs;
+    const soc_percent = chargeState.estimatedSocPercent == null
+      ? haSoc
+      : chargeState.charging === true || sensorIsOlderThanEstimate
+        ? Math.max(Number.isFinite(haSoc) ? haSoc : 0, chargeState.estimatedSocPercent)
+        : haSoc;
     const pluggedIn = plugEntity.state !== 'disconnected'
       && plugEntity.state !== 'unavailable'
       && plugEntity.state !== 'unknown'
@@ -233,6 +247,18 @@ export async function computePlan({ updateData = false } = {}): Promise<ComputeP
         forecastError instanceof Error ? forecastError.message : String(forecastError),
       );
     }
+  }
+
+  try {
+    // When the API/HA price push is late or missing, fill its uncovered
+    // day-ahead slots from published market data before building the plan.
+    // This does not write a schedule to Victron.
+    await refreshPublishedPriceFallback();
+  } catch (priceError) {
+    console.error(
+      'Failed to refresh published EPEX price fallback:',
+      priceError instanceof Error ? priceError.message : String(priceError),
+    );
   }
 
   const solverInputs = await getSolverInputs();

@@ -83,6 +83,13 @@ export function parseSolution(result: HighsSolution, cfg: SolverConfig, opts: Pa
 
   const cap = Math.max(1e-9, cfg.batteryCapacity_Wh);
   const evCap = Math.max(1e-9, cfg.ev?.evBatteryCapacity_Wh ?? 1);
+  const evInitialWh = ((cfg.ev?.evInitialSoc_percent ?? 0) / 100) * evCap;
+  const evResetAt = new Map((cfg.ev?.availabilityWindows ?? [])
+    .filter((window) => window.resetSoc_Wh != null)
+    .map((window) => [window.startSlot, window.resetSoc_Wh]));
+  const evDropAt = new Map((cfg.ev?.availabilityWindows ?? [])
+    .filter((window) => window.resetSoc_Wh == null && window.drop_Wh != null && window.startSlot > 0)
+    .map((window) => [window.startSlot, window.drop_Wh]));
 
   // --- 1. Reconstruct solver columns into per-slot arrays ---
   const g2l = Array(T).fill(0);
@@ -185,6 +192,11 @@ export function parseSolution(result: HighsSolution, cfg: SolverConfig, opts: Pa
         pv2b[t],
       ),
       ev_soc_percent: (evSoc[t] / evCap) * 100,
+      ...(cfg.ev ? {
+        ev_soc_start_percent: ((t === 0
+          ? evInitialWh
+          : (evResetAt.get(t) ?? (evSoc[t - 1] - (evDropAt.get(t) ?? 0)))) / evCap) * 100,
+      } : {}),
       ...(evTargetWh != null ? { ev_target_soc_percent: (evTargetWh / evCap) * 100 } : {}),
     });
   }

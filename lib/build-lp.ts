@@ -106,6 +106,7 @@ export function buildLP({
   const pvToEv      = lpVar.pvToEv.name;
   const batteryToEv = lpVar.batteryToEv.name;
   const evOn        = lpVar.evOn.name;
+  const evTopoff    = lpVar.evTopoff.name;
   const evSocVar    = lpVar.evSoc.name;
 
   // EV derived constants (only used when ev is defined)
@@ -115,6 +116,7 @@ export function buildLP({
   const evMinPow_W      = ev?.evMinChargePower_W ?? 0;
   const evMaxPow_W      = ev?.evMaxChargePower_W ?? 0;
   const evChargeWhPerW  = stepHours * ((ev?.evChargeEfficiency_percent ?? 100) / 100);
+  const evMinChargeWhPerSlot = evMinPow_W * evChargeWhPerW;
 
   // Availability map: clamp windows to [0, T], drop empties, then derive per-slot availability,
   // the SoC-reset points (window starts that re-anchor the SoC chain), and the last slot the EV
@@ -151,10 +153,24 @@ export function buildLP({
   const evTargets = (ev?.targets ?? [])
     .filter((tg) => tg.slot >= 0 && tg.slot < T)
     .map((tg) => ({ slot: tg.slot, soc_Wh: Math.min(tg.soc_Wh, evCapacityWh) }));
+  // A full-capacity target may need a final partial slot. The car tapers/stops
+  // automatically at 100%, so relax the configured minimum current only when
+  // that slot starts within one minimum-power increment of a full target.
+  const evTopoffEligible = new Set<number>();
+  if (evActive && evMinChargeWhPerSlot > 0) {
+    for (const target of evTargets) {
+      if (target.soc_Wh < evCapacityWh - 1e-6) continue;
+      const chainStart = Math.max(0, ...[...evResetAt.keys()].filter((slot) => slot <= target.slot));
+      for (let t = chainStart; t <= target.slot; t++) {
+        if (evAvailable[t]) evTopoffEligible.add(t);
+      }
+    }
+  }
 
   // Per-slot ceiling on ev_soc. The configured cap only limits opportunistic charging: it never
   // overrides an anchor (a car that arrives above the cap) or an explicit target (a trip that
-  // needs more than the cap), so a chain's ceiling is the highest of the three.
+  // needs more than the cap). Permit one minimum-power slot above a target, because the final
+  // charging slot cannot always be reduced to the exact remaining SoC (especially when min=max).
   //
   // The ceiling is held constant from one reset to the next rather than varying per slot. Within
   // a chain the only way ev_soc comes down is a trip drop, whose size the schedule fixes and the
@@ -171,7 +187,9 @@ export function buildLP({
       const anchorWh = start === 0 ? evInitialWh : (evResetAt.get(start) ?? 0);
       let ceilingWh = Math.max(evMaxSocWh, anchorWh);
       for (const tg of evTargets) {
-        if (tg.slot >= start && tg.slot < end) ceilingWh = Math.max(ceilingWh, tg.soc_Wh);
+        if (tg.slot >= start && tg.slot < end) {
+          ceilingWh = Math.max(ceilingWh, tg.soc_Wh + evMinChargeWhPerSlot);
+        }
       }
       ceilingWh = Math.min(ceilingWh, evCapacityWh);
       for (let t = start; t < end; t++) evSocUpper[t] = ceilingWh;
@@ -325,8 +343,22 @@ export function buildLP({
   // EV charging constraints (MILP)
   if (evActive) {
     for (let t = 0; t < T; t++) {
-      lines.push(` c_ev_min_${t}: ${gridToEv(t)} + ${pvToEv(t)} + ${batteryToEv(t)} - ${toNum(evMinPow_W)} ${evOn(t)} >= 0`);
+      const topoffTerm = evTopoffEligible.has(t) ? ` + ${toNum(evMinPow_W)} ${evTopoff(t)}` : '';
+      lines.push(` c_ev_min_${t}: ${gridToEv(t)} + ${pvToEv(t)} + ${batteryToEv(t)} - ${toNum(evMinPow_W)} ${evOn(t)}${topoffTerm} >= 0`);
       lines.push(` c_ev_max_${t}: ${gridToEv(t)} + ${pvToEv(t)} + ${batteryToEv(t)} - ${toNum(evMaxPow_W)} ${evOn(t)} <= 0`);
+    }
+
+    for (const t of evTopoffEligible) {
+      lines.push(` c_ev_topoff_on_${t}: ${evTopoff(t)} - ${evOn(t)} <= 0`);
+      const topoffThresholdWh = evCapacityWh - evMinChargeWhPerSlot;
+      const startSocWh = t === 0 ? evInitialWh : evResetAt.get(t);
+      if (startSocWh != null) {
+        if (startSocWh < topoffThresholdWh) lines.push(` c_ev_topoff_headroom_${t}: ${evTopoff(t)} = 0`);
+      } else {
+        const tripDropWh = evDropAt.get(t) ?? 0;
+        const bigM = evCapacityWh + tripDropWh;
+        lines.push(` c_ev_topoff_headroom_${t}: ${evSocVar(t - 1)} - ${toNum(bigM)} ${evTopoff(t)} >= ${toNum(topoffThresholdWh + tripDropWh - bigM)}`);
+      }
     }
 
     // Outside every availability window the EV cannot charge: forcing ev_on_t = 0 zeroes all
@@ -439,6 +471,7 @@ export function buildLP({
       lines.push(` 0 <= ${pvToEv(t)} <= ${toNum(Math.min(pv_W[t], evMaxPow_W))}`);
       lines.push(` 0 <= ${batteryToEv(t)} <= ${toNum(Math.min(maxDischargePower_W, evMaxPow_W))}`);
       lines.push(` 0 <= ${evSocVar(t)} <= ${toNum(evSocUpper[t])}`);
+      if (evTopoffEligible.has(t)) lines.push(` 0 <= ${evTopoff(t)} <= 1`);
     }
   }
   lines.push("");
@@ -454,6 +487,7 @@ export function buildLP({
       for (let t = 0; t < T; t++) {
         lines.push(` ${evOn(t)}`);
       }
+      for (const t of evTopoffEligible) lines.push(` ${evTopoff(t)}`);
     }
     lines.push("");
   }

@@ -13,6 +13,11 @@ export function supervisorToken(): string | undefined {
   return process.env.SUPERVISOR_TOKEN || undefined;
 }
 
+/** Optional ENTSO-E token shared with EpexPredictor for published day-ahead prices. */
+export function getEntsoeApiKey(): string | undefined {
+  return process.env.EPEXPREDICTOR_ENTSOE_API_KEY?.trim() || undefined;
+}
+
 export interface VrmCredentials {
   installationId: string;
   token: string;

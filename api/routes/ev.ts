@@ -2,6 +2,10 @@ import express from 'express';
 import type { Request, Response, NextFunction } from 'express';
 import { assertCondition, toHttpError } from '../http-errors.ts';
 import { getLastPlan } from '../services/planner-service.ts';
+import { loadSettings } from '../services/settings-store.ts';
+import { fetchHaEntityState, setHaSwitch } from '../services/ha-client.ts';
+import { isAddon } from '../env.ts';
+import { fetchEvChargingStatus, requestManualEvCharging, setTrackedEvChargerState } from '../services/ev-switch-control.ts';
 import type { EvScheduleEntryInput } from '../services/ev-schedule-entries.ts';
 import type { EvTripPresetInput } from '../services/ev-trip-preset-store.ts';
 import {
@@ -15,8 +19,91 @@ import {
   loadActiveEvScheduleEntriesAndPrune,
   updateStoredEvScheduleEntry,
 } from '../services/ev-schedule-store.ts';
+import type { EvRecurringTargetInput } from '../services/ev-recurring-targets.ts';
+import {
+  createStoredEvRecurringTarget,
+  deleteStoredEvRecurringTarget,
+  loadEvRecurringTargets,
+  updateStoredEvRecurringTarget,
+} from '../services/ev-recurring-target-store.ts';
 
 const router = express.Router();
+
+router.get('/charging/status', async (_req: Request, res: Response, next: NextFunction) => {
+  try { res.json(await fetchEvChargingStatus()); }
+  catch (error) { next(toHttpError(error, 500, 'Failed to read EV charging status')); }
+});
+
+router.post('/charging', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    assertCondition(typeof req.body?.enabled === 'boolean', 400, 'enabled must be a boolean');
+    const settings = await loadSettings();
+    res.json(await requestManualEvCharging(settings, req.body.enabled as boolean));
+  } catch (error) { next(toHttpError(error, 500, 'Failed to set charging state')); }
+});
+
+router.post('/charger-state', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    assertCondition(typeof req.body?.enabled === 'boolean', 400, 'enabled must be a boolean');
+    res.json(await setTrackedEvChargerState(req.body.enabled as boolean));
+  } catch (error) { next(toHttpError(error, 409, 'Failed to correct tracked charger state')); }
+});
+
+router.post('/preheat', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    assertCondition(typeof req.body?.enabled === 'boolean', 400, 'enabled must be a boolean');
+    const settings = await loadSettings();
+    assertCondition(!!settings.evClimateEntity || !!settings.evWindowHeatingEntity, 422, 'Configure a Climate control or Window heating switch entity ID first');
+    assertCondition(!!settings.haUrl || isAddon(), 422, 'HA URL is not configured');
+
+    const enabled = req.body.enabled as boolean;
+    const entities = [settings.evClimateEntity, settings.evWindowHeatingEntity].filter(Boolean);
+    const results: Array<{ entityId: string; state: string; warning?: string }> = [];
+    const failures: string[] = [];
+    for (const entityId of entities) {
+      try {
+        const before = await fetchHaEntityState({ haUrl: settings.haUrl, haToken: settings.haToken, entityId });
+        if (['unknown', 'unavailable'].includes(before.state.trim().toLowerCase())) {
+          results.push({ entityId, state: before.state, warning: 'Entity is unavailable; skipped' });
+          continue;
+        }
+        await setHaSwitch({ haUrl: settings.haUrl, haToken: settings.haToken, entityId, turnOn: enabled });
+        const after = await fetchHaEntityState({ haUrl: settings.haUrl, haToken: settings.haToken, entityId });
+        results.push({ entityId, state: after.state });
+      } catch (error) {
+        failures.push(`${entityId}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+    if (results.every(result => result.warning)) {
+      throw new Error([...results.map(result => `${result.entityId}: ${result.warning}`), ...failures].join('; '));
+    }
+    res.json({ enabled, states: results, warnings: [...results.filter(result => result.warning).map(result => `${result.entityId}: ${result.warning}`), ...failures] });
+  } catch (error) { next(toHttpError(error, 500, 'Failed to set preheat state')); }
+});
+
+router.get('/recurring-targets', async (_req: Request, res: Response, next: NextFunction) => {
+  try { res.json(await loadEvRecurringTargets()); }
+  catch (error) { next(toHttpError(error, 500, 'Failed to read recurring EV targets')); }
+});
+
+router.post('/recurring-targets', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    assertCondition(req.body && typeof req.body === 'object' && !Array.isArray(req.body), 400, 'Recurring target payload must be an object');
+    res.status(201).json(await createStoredEvRecurringTarget(req.body as EvRecurringTargetInput));
+  } catch (error) { next(toHttpError(error, 500, 'Failed to create recurring EV target')); }
+});
+
+router.patch('/recurring-targets/:id', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    assertCondition(req.body && typeof req.body === 'object' && !Array.isArray(req.body), 400, 'Recurring target payload must be an object');
+    res.json(await updateStoredEvRecurringTarget(String(req.params.id), req.body as EvRecurringTargetInput));
+  } catch (error) { next(toHttpError(error, 500, 'Failed to update recurring EV target')); }
+});
+
+router.delete('/recurring-targets/:id', async (req: Request, res: Response, next: NextFunction) => {
+  try { res.json(await deleteStoredEvRecurringTarget(String(req.params.id))); }
+  catch (error) { next(toHttpError(error, 500, 'Failed to delete recurring EV target')); }
+});
 
 // GET /ev/schedule — full per-slot EV schedule from last computed plan
 router.get('/schedule', (_req: Request, res: Response, next: NextFunction) => {

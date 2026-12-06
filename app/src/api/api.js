@@ -39,6 +39,10 @@ export function refreshVrmSettings() {
 export function fetchHaEntityState(entityId) {
   return getJson(`/ha/entity/${encodeURIComponent(entityId)}`);
 }
+export const setEvPreheat = (enabled) => postJson('/ev/preheat', { enabled });
+export const setEvCharging = (enabled) => postJson('/ev/charging', { enabled });
+export const setTrackedEvChargerState = (enabled) => postJson('/ev/charger-state', { enabled });
+export const fetchEvChargingStatus = () => getJson('/ev/charging/status');
 
 // --- EV ---
 export const fetchEvSchedule = () => getJson('/ev/schedule');
@@ -47,6 +51,10 @@ export const fetchEvScheduleEntries = () => getJson('/ev/schedule-entries');
 export const createEvScheduleEntry = (entry) => postJson('/ev/schedule-entries', entry);
 export const updateEvScheduleEntry = (id, entry) => postJson(`/ev/schedule-entries/${encodeURIComponent(id)}`, entry, { method: 'PATCH' });
 export const deleteEvScheduleEntry = (id) => postJson(`/ev/schedule-entries/${encodeURIComponent(id)}`, {}, { method: 'DELETE' });
+export const fetchEvRecurringTargets = () => getJson('/ev/recurring-targets');
+export const createEvRecurringTarget = (target) => postJson('/ev/recurring-targets', target);
+export const updateEvRecurringTarget = (id, target) => postJson(`/ev/recurring-targets/${encodeURIComponent(id)}`, target, { method: 'PATCH' });
+export const deleteEvRecurringTarget = (id) => postJson(`/ev/recurring-targets/${encodeURIComponent(id)}`, {}, { method: 'DELETE' });
 export const fetchEvTripPresets = () => getJson('/ev/trip-presets');
 export const saveEvTripPreset = (preset) => postJson('/ev/trip-presets', preset, { method: 'PUT' });
 export const deleteEvTripPreset = (id) => postJson(`/ev/trip-presets/${encodeURIComponent(id)}`, {}, { method: 'DELETE' });

@@ -69,6 +69,62 @@ export async function fetchHaEntityState({
   return res.json() as Promise<HaEntityState>;
 }
 
+/** Call Home Assistant's switch.turn_on / switch.turn_off service. */
+export async function setHaSwitch({
+  haUrl,
+  haToken,
+  entityId,
+  turnOn,
+  timeoutMs = HA_ENTITY_TIMEOUT_MS,
+}: FetchHaEntityStateOptions & { turnOn: boolean }): Promise<void> {
+  if (!/^switch\.[a-z0-9_]+$/.test(entityId)) {
+    throw new Error(`Invalid Home Assistant switch entity ID: ${entityId}`);
+  }
+  const addonToken = supervisorToken();
+  const baseUrl = addonToken ? 'http://supervisor/core' : wsUrlToHttp(haUrl);
+  const token: string = addonToken ?? haToken;
+  const service = turnOn ? 'turn_on' : 'turn_off';
+  const res = await fetchWithTimeout(`${baseUrl}/api/services/switch/${service}`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ entity_id: entityId }),
+    },
+    { timeoutMs, label: `Home Assistant switch.${service} service` });
+  if (!res.ok) throw new Error(`HA returned ${res.status} for switch.${service} on "${entityId}"`);
+}
+
+/** Call Home Assistant's climate.turn_on / climate.turn_off service for a configured climate entity. */
+export async function setHaClimate({
+  haUrl,
+  haToken,
+  entityId,
+  turnOn,
+  timeoutMs = HA_ENTITY_TIMEOUT_MS,
+}: FetchHaEntityStateOptions & { turnOn: boolean }): Promise<void> {
+  if (!/^climate\.[a-z0-9_]+$/.test(entityId)) {
+    throw new Error(`Invalid Home Assistant climate entity ID: ${entityId}`);
+  }
+  const addonToken = supervisorToken();
+  const baseUrl = addonToken ? 'http://supervisor/core' : wsUrlToHttp(haUrl);
+  const token: string = addonToken ?? haToken;
+  const service = turnOn ? 'turn_on' : 'turn_off';
+  const res = await fetchWithTimeout(`${baseUrl}/api/services/climate/${service}`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ entity_id: entityId }),
+    },
+    { timeoutMs, label: `Home Assistant climate.${service} service` });
+  if (!res.ok) throw new Error(`HA returned ${res.status} for climate.${service} on "${entityId}"`);
+}
+
 interface FetchHaHistoryOptions {
   haUrl: string;
   haToken: string;

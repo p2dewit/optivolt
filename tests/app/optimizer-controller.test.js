@@ -129,8 +129,10 @@ describe('optimizer controller', () => {
       rebalanceWindow,
       tableArgs.evSettings,
       false,
+      null,
+      expect.objectContaining({ dailyGridTotals: expect.any(Array) }),
     );
-    expect(services.drawSocChart).toHaveBeenCalledWith(els.soc, rows, 30, tableArgs.evSettings);
+    expect(services.drawSocChart).toHaveBeenCalledWith(els.soc, rows, 30, tableArgs.evSettings, null);
     expect(services.drawPricesStepLines).toHaveBeenCalledWith(els.prices, rows, 30, null);
     expect(services.drawLoadPvGrouped).toHaveBeenCalledWith(els.loadpv, rows, 30);
     expect(services.updateEvPanel).toHaveBeenCalledWith(els, rows, summary, 30, tableArgs.evSettings);

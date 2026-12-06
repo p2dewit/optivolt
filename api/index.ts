@@ -3,6 +3,8 @@ import { getServerEnv } from './env.ts';
 import { shutdownVictronClient } from './services/mqtt-service.ts';
 import { startLiveBlockGuard } from './services/live-block-guard.ts';
 import { startDayActualsArchive } from './services/day-actuals-archive.ts';
+import { startEvSwitchControl } from './services/ev-switch-control.ts';
+import { startEvPreheatControl } from './services/ev-preheat-control.ts';
 
 const { host, port } = getServerEnv();
 
@@ -11,6 +13,8 @@ const server = app.listen(port, host, () => {
   console.log(`Node version: ${process.version}`);
   startLiveBlockGuard();
   startDayActualsArchive();
+  startEvSwitchControl();
+  startEvPreheatControl();
 });
 
 // The add-on supervisor stops us with SIGTERM; disconnect the MQTT client

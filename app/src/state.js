@@ -74,11 +74,20 @@ export function snapshotUI(els) {
     evTripSocBuffer_percent: num(els.evTripSocBuffer?.value),
     evSocSensor: els.evSocSensor?.value ?? '',
     evPlugSensor: els.evPlugSensor?.value ?? '',
+    evCarLockedEntity: els.evCarLockedEntity?.value ?? '',
+    evChargeSwitch: els.evChargeSwitch?.value ?? '',
+    evAcOutPowerL1Sensor: els.evAcOutPowerL1Sensor?.value ?? '',
+    evAcOutPowerL2Sensor: els.evAcOutPowerL2Sensor?.value ?? '',
+    evVolkswagenChargingStatusSensor: els.evVolkswagenChargingStatusSensor?.value ?? '',
+    evChargingPowerDeltaThreshold_W: num(els.evChargingPowerDeltaThreshold?.value),
+    evObservedChargingCurrent_A: num(els.evObservedChargingCurrent?.value),
+    evClimateEntity: els.evClimateEntity?.value?.trim() ?? '',
+    evPreheatLeadMinutes: num(els.evPreheatLeadMinutes?.value),
+    evOutsideTemperatureSensor: els.evOutsideTemperatureSensor?.value ?? '',
+    evWindowHeatingEntity: els.evWindowHeatingEntity?.value ?? '',
     evRangeSensor: els.evRangeSensor?.value ?? '',
-    ev12vCurrentSensor: els.ev12vCurrentSensor?.value ?? '',
-    ev12vSocSensor: els.ev12vSocSensor?.value ?? '',
-    ev12vVoltageSensor: els.ev12vVoltageSensor?.value ?? '',
-    evSocBmsSensor: els.evSocBmsSensor?.value ?? '',
+    evRangeGaugeMax_km: num(els.evRangeGaugeMax?.value),
+    evPicture: els.evPicture?.value ?? '',
 
     // UI-only
     tableShowKwh: !!els.tableKwh?.checked,
@@ -187,11 +196,20 @@ export function hydrateUI(els, obj = {}) {
   setIfDef(els.evTripSocBuffer, obj.evTripSocBuffer_percent);
   setIfDef(els.evSocSensor, obj.evSocSensor);
   setIfDef(els.evPlugSensor, obj.evPlugSensor);
+  setIfDef(els.evCarLockedEntity, obj.evCarLockedEntity);
+  setIfDef(els.evChargeSwitch, obj.evChargeSwitch);
+  setIfDef(els.evAcOutPowerL1Sensor, obj.evAcOutPowerL1Sensor);
+  setIfDef(els.evAcOutPowerL2Sensor, obj.evAcOutPowerL2Sensor);
+  setIfDef(els.evVolkswagenChargingStatusSensor, obj.evVolkswagenChargingStatusSensor);
+  setIfDef(els.evChargingPowerDeltaThreshold, obj.evChargingPowerDeltaThreshold_W);
+  setIfDef(els.evObservedChargingCurrent, obj.evObservedChargingCurrent_A);
+  setIfDef(els.evClimateEntity, obj.evClimateEntity);
+  setIfDef(els.evPreheatLeadMinutes, obj.evPreheatLeadMinutes);
+  setIfDef(els.evOutsideTemperatureSensor, obj.evOutsideTemperatureSensor);
+  setIfDef(els.evWindowHeatingEntity, obj.evWindowHeatingEntity);
   setIfDef(els.evRangeSensor, obj.evRangeSensor);
-  setIfDef(els.ev12vCurrentSensor, obj.ev12vCurrentSensor);
-  setIfDef(els.ev12vSocSensor, obj.ev12vSocSensor);
-  setIfDef(els.ev12vVoltageSensor, obj.ev12vVoltageSensor);
-  setIfDef(els.evSocBmsSensor, obj.evSocBmsSensor);
+  setIfDef(els.evRangeGaugeMax, obj.evRangeGaugeMax_km);
+  setIfDef(els.evPicture, obj.evPicture);
 
   // UI-only
   if (els.tableDess && obj.tableShowDess != null) els.tableDess.checked = !!obj.tableShowDess;

@@ -52,11 +52,20 @@ export interface Settings {
   evBatteryCapacity_kWh: number;
   evSocSensor: string;
   evPlugSensor: string;
+  evCarLockedEntity: string;
+  evChargeSwitch: string;
+  evAcOutPowerL1Sensor: string;
+  evAcOutPowerL2Sensor: string;
+  evVolkswagenChargingStatusSensor: string;
+  evChargingPowerDeltaThreshold_W: number;
+  evObservedChargingCurrent_A: number;
+  evClimateEntity: string;
+  evPreheatLeadMinutes: number;
+  evOutsideTemperatureSensor: string;
+  evWindowHeatingEntity: string;
   evRangeSensor: string;
-  ev12vCurrentSensor: string;
-  ev12vSocSensor: string;
-  ev12vVoltageSensor: string;
-  evSocBmsSensor: string;
+  evRangeGaugeMax_km: number;
+  evPicture: string;
   evChargeEfficiency_percent: number;
   evMaxSoc_percent: number;
   evSocValue_cents_per_kWh: number;
@@ -134,6 +143,18 @@ export interface EvScheduleEntry {
   updatedAt: string;
 }
 
+/** Weekly ready-by target. Weekdays use JavaScript numbering: Sunday=0 … Saturday=6. */
+export interface EvRecurringTarget {
+  id: string;
+  weekdays: number[];
+  time: string;
+  timeZone: string;
+  soc_percent: number;
+  preheat: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
 /**
  * Last observed EV state, persisted so entry pruning / trip conversion can reason about the car
  * without a live Home Assistant round-trip. `soc_percent` is the last SoC seen while the car was
@@ -164,6 +185,7 @@ export interface Data {
   rebalanceState?: RebalanceState;
   predictionAdjustments?: PredictionAdjustment[];
   evScheduleEntries?: EvScheduleEntry[];
+  evRecurringTargets?: EvRecurringTarget[];
   evTripPresets?: EvTripPreset[];
   evLastState?: EvLastState;
 }
