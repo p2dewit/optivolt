@@ -49,6 +49,9 @@ const BOOLEAN_FIELDS: (keyof Settings)[] = [
 
 const STRING_FIELDS: (keyof Settings)[] = [
   'haUrl', 'haToken', 'evSocSensor', 'evPlugSensor',
+  'evChargePowerSensor',
+  'evChargeEnergySensor',
+  'evLastChargeEnergySensor',
   'evRangeSensor', 'ev12vCurrentSensor', 'ev12vSocSensor', 'ev12vVoltageSensor', 'evSocBmsSensor',
 ];
 

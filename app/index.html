@@ -1078,6 +1078,21 @@
                 class="form-input font-mono text-xs" data-no-autosolve data-settings-input />
               <span id="ev-range-value" class="mt-1 block text-xs text-slate-500 dark:text-slate-400"></span>
             </label>
+            <label class="block text-sm">Charging power entity ID
+              <input id="ev-charge-power-sensor" type="text"
+                class="form-input font-mono text-xs" data-no-autosolve data-settings-input />
+              <span id="ev-charge-power-value" class="mt-1 block text-xs text-slate-500 dark:text-slate-400"></span>
+            </label>
+            <label class="block text-sm">Total charged entity ID
+              <input id="ev-charge-energy-sensor" type="text"
+                class="form-input font-mono text-xs" data-no-autosolve data-settings-input />
+              <span id="ev-charge-energy-value" class="mt-1 block text-xs text-slate-500 dark:text-slate-400"></span>
+            </label>
+            <label class="block text-sm">Last charge entity ID
+              <input id="ev-last-charge-energy-sensor" type="text"
+                class="form-input font-mono text-xs" data-no-autosolve data-settings-input />
+              <span id="ev-last-charge-energy-value" class="mt-1 block text-xs text-slate-500 dark:text-slate-400"></span>
+            </label>
             <label class="block text-sm">12V Current entity ID
               <input id="ev-12v-current-sensor" type="text" placeholder="sensor.ev_12v_current"
                 class="form-input font-mono text-xs" data-no-autosolve data-settings-input />
@@ -1305,6 +1320,20 @@
                 <div class="stat-label mb-0.5">Range</div>
                 <div id="ev-tab-range" class="stat-value">—</div>
               </div>
+            </div>
+            <div id="ev-tab-charge-power-row" class="hidden flex items-center justify-between border-t border-slate-100 px-3 py-2.5 dark:border-white/5">
+              <div class="stat-label">Charging power</div>
+              <div id="ev-tab-charge-power" class="stat-value">—</div>
+            </div>
+            <div id="ev-tab-charge-energy-row" class="hidden flex items-center justify-between border-t border-slate-100 px-3 py-2.5 dark:border-white/5">
+              <div class="stat-label">Total charged</div>
+              <div id="ev-tab-charge-energy" class="stat-value">—</div>
+            </div>
+            <div id="ev-tab-last-charge-energy-row" class="hidden flex items-center justify-between border-t border-slate-100 px-3 py-2.5 dark:border-white/5">
+              <div class="stat-label">Last charge</div>
+              <div id="ev-tab-last-charge-energy" class="stat-value">—</div>
+            </div>
+            <div class="grid grid-cols-2 border-t border-slate-100 dark:border-white/5">
               <div id="ev-tab-12v-current-row" class="hidden px-3 py-2.5">
                 <div class="stat-label mb-0.5">12V Current</div>
                 <div id="ev-tab-12v-current" class="stat-value">—</div>

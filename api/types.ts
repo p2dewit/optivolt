@@ -52,6 +52,9 @@ export interface Settings {
   evBatteryCapacity_kWh: number;
   evSocSensor: string;
   evPlugSensor: string;
+  evChargePowerSensor: string;
+  evChargeEnergySensor: string;
+  evLastChargeEnergySensor: string;
   evRangeSensor: string;
   ev12vCurrentSensor: string;
   ev12vSocSensor: string;

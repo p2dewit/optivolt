@@ -74,6 +74,9 @@ export function snapshotUI(els) {
     evTripSocBuffer_percent: num(els.evTripSocBuffer?.value),
     evSocSensor: els.evSocSensor?.value ?? '',
     evPlugSensor: els.evPlugSensor?.value ?? '',
+    evChargePowerSensor: els.evChargePowerSensor?.value ?? '',
+    evChargeEnergySensor: els.evChargeEnergySensor?.value ?? '',
+    evLastChargeEnergySensor: els.evLastChargeEnergySensor?.value ?? '',
     evRangeSensor: els.evRangeSensor?.value ?? '',
     ev12vCurrentSensor: els.ev12vCurrentSensor?.value ?? '',
     ev12vSocSensor: els.ev12vSocSensor?.value ?? '',
@@ -187,6 +190,9 @@ export function hydrateUI(els, obj = {}) {
   setIfDef(els.evTripSocBuffer, obj.evTripSocBuffer_percent);
   setIfDef(els.evSocSensor, obj.evSocSensor);
   setIfDef(els.evPlugSensor, obj.evPlugSensor);
+  setIfDef(els.evChargePowerSensor, obj.evChargePowerSensor);
+  setIfDef(els.evChargeEnergySensor, obj.evChargeEnergySensor);
+  setIfDef(els.evLastChargeEnergySensor, obj.evLastChargeEnergySensor);
   setIfDef(els.evRangeSensor, obj.evRangeSensor);
   setIfDef(els.ev12vCurrentSensor, obj.ev12vCurrentSensor);
   setIfDef(els.ev12vSocSensor, obj.ev12vSocSensor);

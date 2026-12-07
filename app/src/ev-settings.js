@@ -11,6 +11,9 @@ const SENSOR_FIELDS = [
   { input: "evSocBmsSensor", indicator: "evSocBmsValue", defaultUnit: "%" },
   { input: "evPlugSensor", indicator: "evPlugValue", row: "evTabPlugRow", output: "evTabPlugStatus", kind: "plug" },
   { input: "evRangeSensor", indicator: "evRangeValue", row: "evTabRangeRow", output: "evTabRange", defaultUnit: "km" },
+  { input: "evChargePowerSensor", indicator: "evChargePowerValue", row: "evTabChargePowerRow", output: "evTabChargePower", defaultUnit: "W", kind: "chargingMeasurement" },
+  { input: "evChargeEnergySensor", indicator: "evChargeEnergyValue", row: "evTabChargeEnergyRow", output: "evTabChargeEnergy", defaultUnit: "kWh", kind: "chargingMeasurement" },
+  { input: "evLastChargeEnergySensor", indicator: "evLastChargeEnergyValue", row: "evTabLastChargeEnergyRow", output: "evTabLastChargeEnergy", defaultUnit: "kWh", kind: "chargingMeasurement" },
   { input: "ev12vCurrentSensor", indicator: "ev12vCurrentValue", row: "evTab12vCurrentRow", output: "evTab12vCurrent", defaultUnit: "A" },
   { input: "ev12vSocSensor", indicator: "ev12vSocValue", row: "evTab12vSocRow", output: "evTab12vSoc", defaultUnit: "%" },
   { input: "ev12vVoltageSensor", indicator: "ev12vVoltageValue", row: "evTab12vVoltageRow", output: "evTab12vVoltage", defaultUnit: "V" },
@@ -69,15 +72,21 @@ export function renderEvSensorStatus(els) {
       const status = value == null ? null : getPlugStatus(value);
       output.textContent = status?.text ?? value ?? "—";
       output.className = `stat-value ${status?.connected ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400 dark:text-slate-500'}`;
+    } else if (field.kind === "chargingMeasurement") {
+      const measurement = value?.trim() ? Number(value) : NaN;
+      output.textContent = Number.isFinite(measurement)
+        ? formatSensorValue((unit === "W" ? measurement / 1000 : measurement).toFixed(2), unit === "W" ? "kW" : unit)
+        : "—";
     } else {
       output.textContent = value == null ? "—" : formatSensorValue(value, unit);
     }
   }
 }
 
-export async function refreshEvSensorStates(els) {
+export async function refreshEvSensorStates(els, { chargingOnly = false } = {}) {
   const sensors = [
-    ...SENSOR_FIELDS.map(field => ({ input: els[field.input], indicator: els[field.indicator], field })),
+    ...SENSOR_FIELDS.filter(field => !chargingOnly || field.kind === "chargingMeasurement")
+      .map(field => ({ input: els[field.input], indicator: els[field.indicator], field })),
   ];
   await Promise.allSettled(sensors.map(async ({ input, indicator, field }) => {
     const entityId = input?.value?.trim();

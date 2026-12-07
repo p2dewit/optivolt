@@ -216,6 +216,18 @@ async function boot() {
   // Not awaited — HA may be slow or unconfigured; the initial solve should not wait for it.
   void refreshEvSensorStates(els);
 
+  let refreshingChargeMeters = false;
+  window.setInterval(async () => {
+    const evTabOpen = document.getElementById("tab-ev")?.getAttribute("aria-selected") === "true";
+    if (!evTabOpen || document.hidden || refreshingChargeMeters) return;
+    refreshingChargeMeters = true;
+    try {
+      await refreshEvSensorStates(els, { chargingOnly: true });
+    } finally {
+      refreshingChargeMeters = false;
+    }
+  }, 15_000);
+
   // Reveal the cards *before* the first solve. Cards are opacity:0 until
   // revealed, so revealing afterwards left the whole panel blank for the
   // duration of the solve — including the status line and the Recompute
