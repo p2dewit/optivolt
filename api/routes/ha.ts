@@ -15,6 +15,10 @@ function isConfiguredEvEntity(settings: Awaited<ReturnType<typeof loadSettings>>
     settings.evSocSensor,
     settings.evPlugSensor,
     settings.evRangeSensor,
+    settings.evChargingPowerSensor,
+    settings.evGxPowerSensor,
+    settings.evTotalChargedSensor,
+    settings.evLastChargeSensor,
     settings.evCarLockedEntity,
     settings.evChargeSwitch,
     settings.evAcOutPowerL1Sensor,
@@ -67,7 +71,32 @@ router.get('/entity/:entityId', async (req: Request, res: Response, next: NextFu
         entityId,
       });
     } catch (error) {
-      // A bad entity id or an unreachable HA is the caller's problem, not ours.
+      // EV indicators should remain useful across an OptiVolt restart even if
+      // HA is briefly unreachable during startup. The last valid state is on
+      // disk; return it as an explicitly stale/unavailable response so the UI
+      // can label it "last known" and replace it as soon as HA responds again.
+      if (isConfiguredEvEntity(settings, entityId)) {
+        let lastValid = await getLastValidHaEntityState(entityId);
+        if (!lastValid) {
+          try {
+            lastValid = await findLastValidFromHistory(settings, entityId);
+          } catch (historyError) {
+            console.warn('[ev-sensor-cache] Could not recover the last valid EV sensor value after an HA request failure:', historyError instanceof Error ? historyError.message : String(historyError));
+          }
+        }
+        if (lastValid) {
+          res.json({
+            entity_id: entityId,
+            state: 'unavailable',
+            attributes: lastValid.attributes,
+            last_changed: lastValid.last_changed ?? '',
+            last_updated: lastValid.last_updated ?? '',
+            optivolt_last_valid_state: lastValid,
+          });
+          return;
+        }
+      }
+
       throw toHttpError(error, 422, error instanceof Error ? error.message : 'Failed to fetch entity state');
     }
 

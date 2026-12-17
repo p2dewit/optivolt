@@ -5,7 +5,7 @@ import { getLastPlan } from '../services/planner-service.ts';
 import { loadSettings } from '../services/settings-store.ts';
 import { fetchHaEntityState, setHaSwitch } from '../services/ha-client.ts';
 import { isAddon } from '../env.ts';
-import { fetchEvChargingStatus, requestManualEvCharging, setTrackedEvChargerState } from '../services/ev-switch-control.ts';
+import { fetchEvChargingStatus, requestManualEvCharging, setTrackedEvChargerState, setTrackedEvSocPercent } from '../services/ev-switch-control.ts';
 import type { EvScheduleEntryInput } from '../services/ev-schedule-entries.ts';
 import type { EvTripPresetInput } from '../services/ev-trip-preset-store.ts';
 import {
@@ -32,6 +32,20 @@ const router = express.Router();
 router.get('/charging/status', async (_req: Request, res: Response, next: NextFunction) => {
   try { res.json(await fetchEvChargingStatus()); }
   catch (error) { next(toHttpError(error, 500, 'Failed to read EV charging status')); }
+});
+
+router.post('/soc/correction', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    assertCondition(typeof req.body?.percent === 'number' && Number.isFinite(req.body.percent), 400, 'percent must be a number');
+    assertCondition(req.body.percent >= 0 && req.body.percent <= 100, 400, 'percent must be between 0 and 100');
+    let rangeCalibration: { rangeKm: number; temperatureC: number } | undefined;
+    if (req.body?.rangeKm != null || req.body?.temperatureC != null) {
+      assertCondition(typeof req.body.rangeKm === 'number' && Number.isFinite(req.body.rangeKm) && req.body.rangeKm > 0, 400, 'rangeKm must be a positive number');
+      assertCondition(typeof req.body.temperatureC === 'number' && Number.isFinite(req.body.temperatureC) && req.body.temperatureC >= -50 && req.body.temperatureC <= 70, 400, 'temperatureC must be between -50 and 70');
+      rangeCalibration = { rangeKm: req.body.rangeKm, temperatureC: req.body.temperatureC };
+    }
+    res.json(await setTrackedEvSocPercent(req.body.percent as number, rangeCalibration));
+  } catch (error) { next(toHttpError(error, 400, 'Failed to correct tracked EV SoC')); }
 });
 
 router.post('/charging', async (req: Request, res: Response, next: NextFunction) => {

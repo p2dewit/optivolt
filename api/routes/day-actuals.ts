@@ -24,7 +24,14 @@ router.get('/', async (req: Request, res: Response, next: NextFunction) => {
           timeZone: archived.timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
         }).formatToParts(new Date()).filter(part => part.type !== 'literal').map(part => [part.type, part.value]));
         const todayKey = `${parts.year}-${parts.month}-${parts.day}`;
-        if (date !== todayKey && date < todayKey) { res.json(archived); return; }
+        // Refresh historical GX flows when a saved day is opened so newly
+        // configured submeters (such as EV power) appear in existing days.
+        // The archive merge preserves better saved samples when HA has already
+        // expired that part of its recorder history.
+        if (date !== todayKey && date < todayKey) {
+          res.json(await fetchAndStoreDayActuals(new Date(), date));
+          return;
+        }
       }
     }
     res.json(await fetchAndStoreDayActuals(new Date(), date));

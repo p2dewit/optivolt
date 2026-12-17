@@ -28,6 +28,10 @@ export function getElements() {
     sellCost: $("#price-sell-cost"),
     vatPercent: $("#price-vat-percent"),
     netMetering: $("#net-metering"),
+    showPricesInclVat: $("#show-prices-incl-vat"),
+    includeEnergyTaxInDayTotals: $("#include-energy-tax-in-day-totals"),
+    dailyGridCharges: $("#daily-grid-charges"),
+    includeGridCharges: $("#include-grid-charges"),
     strategy: $("#strategy-mode"),
     planStrategySelect: $("#plan-strategy-select"),
     planStrategy: $("#plan-strategy-value"),
@@ -37,6 +41,10 @@ export function getElements() {
     solverTimeLimit: $("#solver-time-limit"),
     solverBenchmarkStrategy: $("#solver-benchmark-strategy"),
     solverMipGap: $("#solver-mip-gap"),
+    monthlyBatteryCalibrationEnabled: $("#monthly-battery-calibration-enabled"),
+    monthlyBatteryCalibrationStatus: $("#monthly-battery-calibration-status"),
+    monthlyCalibrationPlanRow: $("#monthly-calibration-plan-row"),
+    monthlyCalibrationPlanStatus: $("#monthly-calibration-plan-status"),
     rebalanceToggleLabel: $("#rebalance-toggle-label"),
     rebalanceEnabled: $("#rebalance-enabled"),
     rebalanceNudge: $("#rebalance-nudge"),
@@ -52,6 +60,8 @@ export function getElements() {
     pdis: $("#pdis"),
     gimp: $("#gimp"),
     gexp: $("#gexp"),
+    gridImportCorrection: $("#grid-import-correction"),
+    gridExportCorrection: $("#grid-export-correction"),
     etaC: $("#etaC"),
     etaD: $("#etaD"),
     bwear: $("#bwear"),
@@ -135,6 +145,7 @@ export function getElements() {
     evEnabled: $("#ev-enabled"),
     evMinChargeCurrent: $("#ev-min-charge-current"),
     evMaxChargeCurrent: $("#ev-max-charge-current"),
+    evMinChargeBlock: $("#ev-min-charge-block"),
     evBatteryCapacity: $("#ev-battery-capacity"),
     evChargeEfficiency: $("#ev-charge-efficiency"),
     evSocValuation: $("#ev-soc-valuation"),
@@ -174,6 +185,10 @@ export function getElements() {
     evRecurringDelete: $("#ev-recurring-delete"),
     evRecurringCancel: $("#ev-recurring-cancel"),
     evSocSensor: $("#ev-soc-sensor"),
+    evManualSocPercent: $("#ev-manual-soc-percent"),
+    evRangeReferenceKm: $("#ev-range-reference-km"),
+    evManualSocApply: $("#ev-manual-soc-apply"),
+    evManualSocStatus: $("#ev-manual-soc-status"),
     evPlugSensor: $("#ev-plug-sensor"),
     evCarLockedEntity: $("#ev-car-locked-entity"),
     evChargeSwitch: $("#ev-charge-switch"),
@@ -181,16 +196,25 @@ export function getElements() {
     evAcOutPowerL1Value: $("#ev-ac-out-power-l1-value"),
     evAcOutPowerL2Sensor: $("#ev-ac-out-power-l2-sensor"),
     evAcOutPowerL2Value: $("#ev-ac-out-power-l2-value"),
+    evGridLostAlarmSensor: $("#ev-grid-lost-alarm-sensor"),
+    evGridOutageBehavior: $("#ev-grid-outage-behavior"),
     evVolkswagenChargingStatusSensor: $("#ev-volkswagen-charging-status-sensor"),
     evVolkswagenChargingStatusValue: $("#ev-volkswagen-charging-status-value"),
     evChargingPowerDeltaThreshold: $("#ev-charging-power-delta-threshold"),
+    evChargingPowerMinPhaseIncrease: $("#ev-charging-power-min-phase-increase"),
     evObservedChargingCurrent: $("#ev-observed-charging-current"),
     evClimateEntity: $("#ev-climate-entity"),
     evClimateValue: $("#ev-climate-value"),
     evPreheatLeadMinutes: $("#ev-preheat-lead-minutes"),
     evOutsideTemperatureSensor: $("#ev-outside-temperature-sensor"),
+    evRangeTemperatureSensor1: $("#ev-range-temperature-sensor-1"),
+    evRangeTemperatureSensor2: $("#ev-range-temperature-sensor-2"),
     evWindowHeatingEntity: $("#ev-window-heating-entity"),
     evRangeSensor: $("#ev-range-sensor"),
+    evChargingPowerSensor: $("#ev-charging-power-sensor"),
+    evGxPowerSensor: $("#ev-gx-power-sensor"),
+    evTotalChargedSensor: $("#ev-total-charged-sensor"),
+    evLastChargeSensor: $("#ev-last-charge-sensor"),
     evRangeGaugeMax: $("#ev-range-gauge-max"),
     evPicture: $("#ev-picture"),
     evSocValue: $("#ev-soc-value"),
@@ -198,7 +222,12 @@ export function getElements() {
     evCarLockedValue: $("#ev-car-locked-value"),
     evChargeSwitchValue: $("#ev-charge-switch-value"),
     evRangeValue: $("#ev-range-value"),
+    evChargingPowerValue: $("#ev-charging-power-value"),
+    evTotalChargedValue: $("#ev-total-charged-value"),
+    evLastChargeValue: $("#ev-last-charge-value"),
     evOutsideTemperatureValue: $("#ev-outside-temperature-value"),
+    evRangeTemperatureValue1: $("#ev-range-temperature-value-1"),
+    evRangeTemperatureValue2: $("#ev-range-temperature-value-2"),
     evWindowHeatingValue: $("#ev-window-heating-value"),
 
     // EV tab
@@ -220,6 +249,15 @@ export function getElements() {
     evTabRangeRow: $("#ev-tab-range-row"),
     evTabRange: $("#ev-tab-range"),
     evTabRangeFill: $("#ev-tab-range-fill"),
+    evTabChargingPowerRow: $("#ev-tab-charging-power-row"),
+    evTabMeterPairRow: $("#ev-tab-meter-pair-row"),
+    evTabChargingPower: $("#ev-tab-charging-power"),
+    evTabTotalChargedRow: $("#ev-tab-total-charged-row"),
+    evTabTotalCharged: $("#ev-tab-total-charged"),
+    evTabVehicleDataFreshness: $("#ev-tab-vehicle-data-freshness"),
+    evTabLastChargeRow: $("#ev-tab-last-charge-row"),
+    evTabLastCharge: $("#ev-tab-last-charge"),
+    evTabLastChargeCheck: $("#ev-tab-last-charge-check"),
     evTabChargingRow: $("#ev-tab-charging-row"),
     evTabSwitchesCol: $("#ev-tab-switches-col"),
     evTabCharging: $("#ev-tab-charging"),
@@ -250,7 +288,7 @@ export function getElements() {
 export function wireGlobalInputs(
   els,
   {
-    onInput, onSave = onInput, onRun, onTableDisplayChange = onRun, onGuardSettingsChange = () => {}, updateTerminalCustomUI,
+    onInput, onSave = onInput, onRun, onTableDisplayChange = onRun, onGuardSettingsChange = () => {}, onPriceDisplayChange = () => {}, updateTerminalCustomUI,
   }
 ) {
   const syncStrategyLabel = (calculating = false) => {
@@ -272,6 +310,7 @@ export function wireGlobalInputs(
       el.addEventListener("change", onGuardSettingsChange);
     }
   }
+  els.showPricesInclVat?.addEventListener("change", onPriceDisplayChange);
 
   if (els.planStrategySelect && els.strategy) els.planStrategySelect.value = els.strategy.value;
   els.strategy?.addEventListener("input", () => syncStrategyLabel(false));

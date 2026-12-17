@@ -37,9 +37,16 @@ function seriesValueAt(series: { start: string; step?: number; values: number[] 
 }
 
 function allInPricesFromHistory(history: Awaited<ReturnType<typeof fetchHaHistory>>, startMs: number, endMs: number, settings: Awaited<ReturnType<typeof loadSettings>>) {
+  // DAY ACTUALS can be compared with Frank's daily costs and feed-in revenue,
+  // which do not allocate annual netted energy tax to each individual day.
+  // Keep the optimizer's tariff conversion untouched and scope this switch to
+  // actuals only.
+  const dayPriceSettings = settings.includeEnergyTaxInDayTotals
+    ? settings
+    : { ...settings, energyTax_eur_per_kWh: 0, netMetering: false };
   const firstSlot = Math.floor(startMs / QUARTER_MS) * QUARTER_MS;
   const lastSlot = Math.floor((endMs - 1) / QUARTER_MS) * QUARTER_MS;
-  if (lastSlot < firstSlot) return { importPrice: null, exportPrice: null };
+  if (lastSlot < firstSlot) return { importPrice: null, exportPrice: null, importTotalPrice: null, exportTotalPrice: null };
   const baseBySlot = new Map<number, number>();
   const explicitSlots = new Set<number>();
   const states = history.flat().filter(state => state.entity_id === EPEX_PRICE)
@@ -77,17 +84,32 @@ function allInPricesFromHistory(history: Awaited<ReturnType<typeof fetchHaHistor
     if (slot < firstSlot || slot > lastSlot) continue;
     if (!explicitSlots.has(slot)) baseBySlot.set(slot, basePrice);
   }
-  if (baseBySlot.size === 0) return { importPrice: null, exportPrice: null };
+  if (baseBySlot.size === 0) return { importPrice: null, exportPrice: null, importTotalPrice: null, exportTotalPrice: null };
   const values = Array.from({ length: Math.floor((lastSlot - firstSlot) / QUARTER_MS) + 1 }, (_, index) =>
     baseBySlot.get(firstSlot + index * QUARTER_MS) ?? Number.NaN);
   const base = { start: new Date(firstSlot).toISOString(), step: 15, values };
   return {
+    // Keep tooltip prices aligned with the all-in prices shown in ENERGY PRICES.
+    // The energy-tax switch applies to day totals only.
     importPrice: toAllInImportPrices(base, settings),
     exportPrice: toAllInExportPrices(base, settings),
+    importTotalPrice: toAllInImportPrices(base, dayPriceSettings),
+    exportTotalPrice: toAllInExportPrices(base, dayPriceSettings),
   };
 }
 
-function splitFlows(gridW: number, pvW: number, batteryW: number): Flow {
+function removeEnergyTaxFromDayFallback(
+  series: { start: string; step?: number; values: number[] } | null | undefined,
+  settings: Awaited<ReturnType<typeof loadSettings>>,
+  direction: 'import' | 'export',
+) {
+  if (!series || settings.includeEnergyTaxInDayTotals) return series;
+  if (direction === 'export' && !settings.netMetering) return series;
+  const taxCentsIncludingVat = settings.energyTax_eur_per_kWh * 100 * (1 + settings.vat_percent / 100);
+  return { ...series, values: series.values.map(price => price - taxCentsIncludingVat) };
+}
+
+function splitFlows(gridW: number, pvW: number, batteryW: number, evPowerW = 0): Flow {
   const imp = Math.max(0, gridW), exp = Math.max(0, -gridW);
   const charge = Math.max(0, batteryW), discharge = Math.max(0, -batteryW);
   const load = Math.max(0, pvW + gridW - batteryW);
@@ -96,7 +118,19 @@ function splitFlows(gridW: number, pvW: number, batteryW: number): Flow {
   const loadLeft = Math.max(0, load - pv2l), b2l = Math.min(discharge, loadLeft);
   const b2g = Math.max(0, discharge - b2l), g2l = Math.min(imp, Math.max(0, loadLeft - b2l));
   const g2b = Math.max(0, imp - g2l);
-  return { load, pv: pvW, imp, exp, pv2l, pv2b, pv2g, b2l, b2g, g2l, g2b, g2ev: 0, pv2ev: 0, b2ev: 0 };
+  // The EV GX meter is a submeter of total household load. Estimate its source
+  // mix proportionally from the measured PV, battery, and grid contributions,
+  // then remove those amounts from generic load flows to avoid double counting.
+  const loadSourcesW = pv2l + b2l + g2l;
+  const evLoadW = Math.min(load, Math.max(0, Number.isFinite(evPowerW) ? evPowerW : 0));
+  const pv2ev = loadSourcesW > 0 ? evLoadW * pv2l / loadSourcesW : 0;
+  const b2ev = loadSourcesW > 0 ? evLoadW * b2l / loadSourcesW : 0;
+  const g2ev = loadSourcesW > 0 ? evLoadW * g2l / loadSourcesW : 0;
+  return {
+    load, pv: pvW, imp, exp, pv2l: pv2l - pv2ev, pv2b, pv2g,
+    b2l: b2l - b2ev, b2g, g2l: g2l - g2ev, g2b,
+    g2ev, pv2ev, b2ev,
+  };
 }
 
 const FLOW_KEYS: FlowKey[] = ['load', 'pv', 'imp', 'exp', 'pv2l', 'pv2b', 'pv2g', 'b2l', 'b2g', 'g2l', 'g2b', 'g2ev', 'pv2ev', 'b2ev'];
@@ -155,9 +189,11 @@ interface QuarterBucket {
   batteryCosts_cents: number;
   ic: number | null;
   ec: number | null;
+  importTotalRate: number | null;
+  exportTotalRate: number | null;
 }
 
-function makeBucket(timestampMs: number, ic: number | null, ec: number | null): QuarterBucket {
+function makeBucket(timestampMs: number, ic: number | null, ec: number | null, importTotalRate: number | null, exportTotalRate: number | null): QuarterBucket {
   return {
     timestampMs,
     expectedMs: 0,
@@ -175,6 +211,8 @@ function makeBucket(timestampMs: number, ic: number | null, ec: number | null): 
     batteryCosts_cents: 0,
     ic,
     ec,
+    importTotalRate,
+    exportTotalRate,
   };
 }
 
@@ -195,11 +233,15 @@ export async function getDayActuals(now = new Date(), requestedDate?: string) {
   const observedEndMs = isFuture ? startMs : Math.min(now.getTime(), endMs);
   const queryEnd = dateKey === todayKey ? observedEndMs : endMs;
   if (isFuture) return { dateKey, start: start.toISOString(), end: tomorrowStart.toISOString(), observedAt: now.toISOString(), timeZone, isFuture, rows: [], quality: { expectedMs: 0, gridObservedMs: 0, batteryObservedMs: 0, pvObservedMs: 0, chartObservedMs: 0, missingGridMs: 0, missingBatteryMs: 0, missingPvMs: 0, missingImportPriceMs: 0, missingExportPriceMs: 0, pricedImportMs: 0, pricedExportMs: 0, pvSensorCount: 0 }, totals: { costs_cents: null, revenue_cents: null, batteryCosts_cents: null, result_cents: null } };
+  const evPowerSensor = settings.evGxPowerSensor?.trim() ?? '';
+  const sensorIds = evPowerSensor && !SENSOR_IDS.includes(evPowerSensor)
+    ? [...SENSOR_IDS, evPowerSensor]
+    : SENSOR_IDS;
   const [raw, priceHistory] = await Promise.all([
     fetchHaStats({
       haUrl: settings.haUrl,
       haToken: settings.haToken,
-      entityIds: SENSOR_IDS,
+      entityIds: sensorIds,
       startTime: start.toISOString(),
       endTime: new Date(queryEnd).toISOString(),
       period: '5minute',
@@ -216,13 +258,15 @@ export async function getDayActuals(now = new Date(), requestedDate?: string) {
     }),
   ]);
   const historyPrices = allInPricesFromHistory(priceHistory, startMs, queryEnd, settings);
+  const dayImportFallback = removeEnergyTaxFromDayFallback(data.importPrice, settings, 'import');
+  const dayExportFallback = removeEnergyTaxFromDayFallback(data.exportPrice, settings, 'export');
   const actualPriceAt = (
     historyPrice: { start: string; step?: number; values: number[] } | null,
     dataPrice: { start: string; step?: number; values: number[] } | null | undefined,
     hasBasePrice: boolean,
     timestampMs: number,
   ): number | null => seriesValueAt(historyPrice, timestampMs)
-    ?? (settings.dataSources.prices === 'api' && !hasBasePrice
+    ?? (settings.dataSources?.prices === 'api' && !hasBasePrice
       ? null
       : seriesValueAt(dataPrice, timestampMs));
 
@@ -248,6 +292,8 @@ export async function getDayActuals(now = new Date(), requestedDate?: string) {
         timestampMs,
         actualPriceAt(historyPrices.importPrice, data.importPrice, Boolean(data.importPriceBase), timestampMs),
         actualPriceAt(historyPrices.exportPrice, data.exportPrice, Boolean(data.exportPriceBase), timestampMs),
+        actualPriceAt(historyPrices.importTotalPrice, dayImportFallback, Boolean(data.importPriceBase), timestampMs),
+        actualPriceAt(historyPrices.exportTotalPrice, dayExportFallback, Boolean(data.exportPriceBase), timestampMs),
       );
       buckets.set(timestampMs, bucket);
     }
@@ -302,8 +348,8 @@ export async function getDayActuals(now = new Date(), requestedDate?: string) {
       const exp = Math.max(0, -gridW);
       // API mode uses the same HA base-price and tariff path as pushed API data.
       // VRM mode retains its selected VRM series as the fallback.
-      const ic = bucket.ic;
-      const ec = bucket.ec;
+      const ic = bucket.importTotalRate;
+      const ec = bucket.exportTotalRate;
       if (imp === 0) {
         // No energy needs pricing for this interval.
       } else if (ic !== null) {
@@ -348,7 +394,8 @@ export async function getDayActuals(now = new Date(), requestedDate?: string) {
     if (hasGrid && hasBattery && hasPv) {
       const gridW = gridReadings.reduce<number>((sum, value) => sum + Number(value), 0);
       const pvW = Math.max(0, availablePvReadings.reduce<number>((sum, value) => sum + Number(value), 0));
-      const flows = splitFlows(gridW, pvW, Number(batteryW));
+      const evPowerW = evPowerSensor ? values?.get(evPowerSensor) ?? 0 : 0;
+      const flows = splitFlows(gridW, pvW, Number(batteryW), evPowerW);
       const hours = durationMs / 3_600_000;
       for (const key of FLOW_KEYS) bucket.flowWh[key] += flows[key] * hours;
       bucket.chartObservedMs += durationMs;

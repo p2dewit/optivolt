@@ -5,7 +5,7 @@ import { loadSettings } from '../services/settings-store.ts';
 import { assertCondition, toHttpError } from '../http-errors.ts';
 import type { TimeSeries, SocData, Data } from '../types.ts';
 import { toAllInExportPrices, toAllInImportPrices } from '../services/all-in-prices.ts';
-import { computePlan } from '../services/planner-service.ts';
+import { planAndMaybeWrite } from '../services/planner-service.ts';
 import { reconcileForecastAccuracy } from '../services/forecast-accuracy-service.ts';
 
 const router = express.Router();
@@ -105,9 +105,10 @@ router.post('/', async (req: Request, res: Response, next: NextFunction) => {
     let planUpdated = false;
     if (keysToUpdate.includes('importPrice') || keysToUpdate.includes('exportPrice')) {
       try {
-        // Re-solve from the newly persisted price series so cached plan costs
-        // reflect the latest day-ahead prices. This never writes to Victron.
-        await computePlan();
+        // Re-solve from the newly persisted price series. When Victron pushing
+        // is enabled, write the same plan immediately so the UI cannot show a
+        // newer plan while Victron continues executing an older schedule.
+        await planAndMaybeWrite({ writeToVictron: settings.pushToVictronEnabled === true });
         planUpdated = true;
       } catch (planError) {
         console.error('[data] plan refresh after price update failed:', planError instanceof Error ? planError.message : String(planError));

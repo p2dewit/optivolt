@@ -78,6 +78,13 @@ body {
   font-family: 'Outfit', system-ui, sans-serif;
 }
 
+/* Keep the app header and tab navigation visible while the dashboard scrolls. */
+#app-header {
+  position: sticky;
+  top: 0;
+  z-index: 1000;
+}
+
 .font-mono {
   /* Overrides Tailwind's own .font-mono, which is linked after this file. */
   /* eslint-disable-next-line css/use-baseline, css/no-important -- pre-existing */

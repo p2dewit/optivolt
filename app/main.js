@@ -5,21 +5,21 @@ import { initPredictionsTab, reloadStoredForecasts } from "./src/predictions.js"
 import {
   refreshEvSensorStates,
   wireEvSensorInputs,
-} from "./src/ev-settings.js?v=20261205-redraw-optimization";
+} from "./src/ev-settings.js?v=20261211-ev-fresh-pair-v1";
 import { createEvScheduleController } from "./src/ev-schedule.js";
 import { mountChartPlaceholders } from "./src/chart-empty.js";
 import { initOptimizerQuickSettings } from "./src/optimizer-quick-settings.js";
-import { createOptimizerController } from "./src/optimizer-controller.js";
+import { createOptimizerController } from "./src/optimizer-controller.js?v=20261216-ev-per-phase-v1";
 import {
   getElements,
   wireGlobalInputs,
   wireVrmSettingInput,
-} from "./src/ui-binding.js";
+} from "./src/ui-binding.js?v=20261215-prices-vat-v1";
 import {
   hydrateUI,
   updateTerminalCustomUI,
-} from "./src/state.js";
-import { initDayActuals } from "./src/day-actuals.js";
+} from "./src/state.js?v=20261215-prices-vat-v1";
+import { initDayActuals } from "./src/day-actuals.js?v=20261216-daily-grid-charges-v1";
 import { initVictronModeIndicator } from "./src/victron-mode.js";
 import { initSolverBenchmark } from "./src/solver-benchmark.js";
 
@@ -192,6 +192,10 @@ async function boot() {
     onRun: optimizer.onRun,
     onTableDisplayChange: optimizer.onTableDisplayChange,
     onGuardSettingsChange: optimizer.onGuardSettingsChange,
+    onPriceDisplayChange: () => {
+      optimizer.renderPriceDisplay();
+      window.dispatchEvent(new Event('optivolt:price-display-changed'));
+    },
     updateTerminalCustomUI: () => updateTerminalCustomUI(els),
   });
 

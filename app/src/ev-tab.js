@@ -1,10 +1,12 @@
-import { SOLUTION_COLORS, toRGBA, drawEvPowerChart, drawEvSocChartTab } from "./charts.js";
+import { SOLUTION_COLORS, toRGBA, drawEvPowerChart, drawEvSocChartTab } from "./charts.js?v=20261216-ev-per-phase-v1";
 import { formatKWh, updateStackedBarContainer } from "./state.js";
 import { resolvePlanView } from "./plan-view.js";
 import { getPlan } from "./plan-store.js";
 import { mountViewToggles, subscribeViewToggles } from "./view-toggles.js";
 import { rowIndexAtOrAfter } from "./utils.js";
 import { getEvDisplayedSocPercent, renderEvSensorStatus } from "./ev-settings.js";
+import { displayPriceRows, displayPriceSummary, priceDisplayMultiplier } from "./price-display.js?v=20261215-prices-vat-v1";
+import { evCurrentPerPhase } from "./ev-current.js?v=20261216-ev-per-phase-v1";
 
 // The non-plan inputs of the last render (elements, step size, EV settings);
 // the plan itself is re-read from the store on replay.
@@ -50,6 +52,12 @@ export function collectEvSettings(entries = []) {
   return { arrivals, departures, trips };
 }
 
+/** Convert the schedule's summed two-phase current to the per-phase UI value. */
+export function formatEvChargeCurrentPerPhase(totalCurrentA) {
+  const perPhase = evCurrentPerPhase(totalCurrentA);
+  return perPhase == null ? '–' : perPhase.toFixed(1);
+}
+
 export function updateEvPanel(els, rows, summary, stepSize_m = 15, evSettings = null) {
   // Callers pass null explicitly when EV support is off, and a default parameter only covers
   // undefined — so normalise here rather than relying on one.
@@ -75,6 +83,9 @@ export function refreshEvSocChart(els) {
 }
 
 function renderEvPanel({ els, rows, summary, stepSize_m, ev }) {
+  const priceMultiplier = priceDisplayMultiplier(els.showPricesInclVat?.checked, els.vatPercent?.value);
+  rows = displayPriceRows(rows, priceMultiplier);
+  summary = displayPriceSummary(summary, priceMultiplier);
   const evTotal = summary?.evChargeTotal_kWh ?? 0;
   const hasEv = evTotal > 0;
 
@@ -276,7 +287,7 @@ function renderEvTable(evRows, tableEl, stepSize_m = 15, evSettings = {}) {
       <th class="px-2 py-2 text-left">Time</th>
       <th class="px-2 py-2" title="Grid cost for EV charging (¢)">Cost</th>
       <th class="px-2 py-2">Mode</th>
-      <th class="px-2 py-2" title="Charge current (Amps)">A</th>
+      <th class="px-2 py-2" title="Charge current per phase (Amps)">A/phase</th>
       <th class="px-2 py-2" title="Grid → EV (kWh)">Grid</th>
       <th class="px-2 py-2" title="Battery → EV (kWh)">Batt</th>
       <th class="px-2 py-2" title="Solar → EV (kWh)">Solar</th>
@@ -294,7 +305,9 @@ function renderEvTable(evRows, tableEl, stepSize_m = 15, evSettings = {}) {
     const hasRowTarget = r.ev_target_soc_percent != null;
     const rowTargetSoc = hasRowTarget ? Math.round(r.ev_target_soc_percent) : null;
     const isCharging = (r.ev_charge ?? 0) > 0;
-    const ampStr = isCharging ? (r.ev_charge_A ?? 0).toFixed(1) : '–';
+    // ev_charge_A is the sum across both charger phases; settings and the car's
+    // rated current are per phase, so show the per-phase value in the table.
+    const ampStr = isCharging ? formatEvChargeCurrentPerPhase(r.ev_charge_A) : '–';
     const modeHtml = isCharging ? (MODE_BADGE[r.ev_charge_mode] ?? '') : '';
     const soc = (r.ev_soc_percent ?? 0).toFixed(1);
     const gridCost_cents = (r.g2ev || 0) * h / 1000 * (r.ic || 0);

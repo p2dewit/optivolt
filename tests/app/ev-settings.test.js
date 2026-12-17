@@ -46,7 +46,7 @@ describe('EV sensor wiring', () => {
 
     expect(fetchHaEntityState).toHaveBeenCalledWith('sensor.ev_soc');
     expect(fetchHaEntityState).toHaveBeenCalledWith('binary_sensor.ev_plug');
-    expect(els.evSocValue.textContent).toBe('Current value: 72.4');
+    expect(els.evSocValue.textContent).toBe('Current value: 72.4%');
     expect(els.evPlugValue.textContent).toBe('Current value: on');
     expect(els.evSocValue.dataset.haState).toBe('72.4');
   });
@@ -67,7 +67,7 @@ describe('EV sensor wiring', () => {
     expect(debounceRun.cancel).toHaveBeenCalledTimes(1);
     expect(persistConfig).toHaveBeenCalledTimes(1);
     expect(fetchHaEntityState).toHaveBeenCalledWith('sensor.ev_soc');
-    expect(els.evSocValue.textContent).toBe('Current value: 61');
+    expect(els.evSocValue.textContent).toBe('Current value: 61%');
     expect(els.evSocValue.dataset.haState).toBe('61');
 
     els.evSocSensor.dispatchEvent(new Event('input'));

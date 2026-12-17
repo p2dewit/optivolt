@@ -52,6 +52,12 @@ export interface EvSocTarget {
 export interface EvConfig {
   evMinChargePower_W: number;
   evMaxChargePower_W: number;
+  /** Minimum continuous charging block in minutes; 0 disables the minimum. */
+  evMinChargeBlock_minutes: number;
+  /** True when slot 0 continues a physical charging session already in progress. */
+  alreadyChargingAtStart?: boolean;
+  /** Slots still required to complete the minimum block for that active session. */
+  initialChargeRemainingSlots?: number;
   evBatteryCapacity_Wh: number;
   evInitialSoc_percent: number;
   /** AC-to-DC efficiency of the EV's onboard charger, as a percentage (e.g. 90 = 90%). */
@@ -86,6 +92,8 @@ export interface SolverConfig {
   minSoc_percent: number;
   maxSoc_percent: number;
   maxChargePower_W: number;
+  /** Optional battery-side charge-power ceiling versus SoC, in DC watts. */
+  chargePowerSocCurve_dcW?: BatteryChargePowerSocPoint[];
   maxDischargePower_W: number;
   maxGridImport_W: number;
   maxGridExport_W: number;
@@ -109,6 +117,12 @@ export interface SolverConfig {
 
   // EV charging (optional — only present when evEnabled is true and EV is plugged in)
   ev?: EvConfig;
+}
+
+export interface BatteryChargePowerSocPoint {
+  soc_percent: number;
+  /** Maximum battery-side DC charging power at this SoC. */
+  power_W: number;
 }
 
 export interface RebalanceConfig {
@@ -167,7 +181,7 @@ export interface PlanRow {
   pv2ev: number;        // PV → EV W
   b2ev: number;         // battery → EV W
   ev_charge: number;    // total EV charge power W
-  ev_charge_A: number;  // charge current A (ev_charge / 230, single-phase)
+  ev_charge_A: number;  // total current across both phases (ev_charge / 230 V)
   ev_charge_mode: EvChargeMode;
   ev_soc_percent: number;  // EV SoC %
   /** EV SoC at the beginning of this slot, before the slot's planned charging. */

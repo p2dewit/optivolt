@@ -1,4 +1,5 @@
 import type { EvConfig, EvSocTarget } from '../../lib/types.ts';
+import { EV_CHARGE_PHASES, EV_CHARGE_VOLTAGE_V } from '../../lib/ev-electrical.ts';
 import type { EvScheduleEntry, Settings } from '../types.ts';
 
 /**
@@ -50,7 +51,7 @@ export function departureTimeToSlot(
 export function buildEvConfig(
   settings: Settings,
   entries: EvScheduleEntry[],
-  evState: { pluggedIn: boolean; soc_percent: number } | undefined,
+  evState: { pluggedIn: boolean; soc_percent: number; charging?: boolean; chargingSessionStartedAtMs?: number | null } | undefined,
   nowMs: number,
   T: number,
 ): EvConfig | undefined {
@@ -135,8 +136,8 @@ export function buildEvConfig(
     return undefined;
   }
 
-  const minPow_W = settings.evMinChargeCurrent_A * 230;
-  const maxPow_W = settings.evMaxChargeCurrent_A * 230;
+  const minPow_W = settings.evMinChargeCurrent_A * EV_CHARGE_VOLTAGE_V * EV_CHARGE_PHASES;
+  const maxPow_W = settings.evMaxChargeCurrent_A * EV_CHARGE_VOLTAGE_V * EV_CHARGE_PHASES;
   const capacityWh = settings.evBatteryCapacity_kWh * 1000;
   const stepHours = settings.stepSize_m / 60;
   const efficiency = settings.evChargeEfficiency_percent / 100;
@@ -239,6 +240,11 @@ export function buildEvConfig(
   return {
     evMinChargePower_W: Math.min(minPow_W, maxPow_W),
     evMaxChargePower_W: maxPow_W,
+    evMinChargeBlock_minutes: settings.evMinChargeBlock_minutes ?? 0,
+    alreadyChargingAtStart: evState?.charging === true,
+    initialChargeRemainingSlots: evState?.charging === true && Number.isFinite(evState.chargingSessionStartedAtMs)
+      ? Math.max(0, Math.ceil((Number(evState.chargingSessionStartedAtMs) + (settings.evMinChargeBlock_minutes ?? 0) * 60_000 - nowMs) / (settings.stepSize_m * 60_000)))
+      : 0,
     evBatteryCapacity_Wh: capacityWh,
     evInitialSoc_percent: initialSoc_percent,
     evChargeEfficiency_percent: settings.evChargeEfficiency_percent,

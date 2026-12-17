@@ -11,13 +11,14 @@ import { loadData, saveData } from './data-store.ts';
 import { applyPredictionAdjustmentsToData, pruneExpiredPredictionAdjustments } from './prediction-adjustments.ts';
 import { normalizeEvScheduleEntries, recordEvLastState } from './ev-schedule-entries.ts';
 import { fetchHaEntityState } from './ha-client.ts';
-import { loadEvChargeState } from './ev-charge-state-store.ts';
+import { loadEvChargeState, updateEvChargeTracking } from './ev-charge-state-store.ts';
+import { isEvParked, isNewParkedEvSocSample, parseEvSocSample } from './ev-soc-policy.ts';
 import { getQuarterStart } from '../../lib/time-series-utils.ts';
 import { refreshSeriesFromVrmAndPersist } from './vrm-refresh.ts';
 import { refreshPriceForecastAndPersist } from './price-forecast-service.ts';
 import { refreshPublishedPriceFallback } from './published-price-fallback.ts';
 import { isDynamicEssScheduleValid, setDynamicEssSchedule } from './mqtt-service.ts';
-import { getRebalanceNudge, recordFullSocObservation, type RebalanceNudge } from './rebalance-nudge.ts';
+import { getMonthlyCalibrationWindow, getRebalanceNudge, MONTHLY_CALIBRATION_OVERDUE_GRACE_DAYS, recordFullSocObservation, type RebalanceNudge } from './rebalance-nudge.ts';
 import { getSolverInputsVersion } from './solver-inputs-version.ts';
 import { solveLp } from './solve-runner.ts';
 import { buildWarmStartColumns } from '../../lib/warm-start.ts';
@@ -60,6 +61,13 @@ export interface ComputePlanResult {
   summary: PlanSummary;
   rebalanceWindow?: RebalanceWindow;
   rebalanceNudge: RebalanceNudge;
+  monthlyCalibration: {
+    enabled: boolean;
+    state: 'disabled' | 'waiting' | 'searching' | 'scheduled' | 'active';
+    searchAtMs: number | null;
+    deadlineMs: number | null;
+    scheduledAtMs: number | null;
+  };
 }
 
 function roundPower(value: number): number {
@@ -119,6 +127,8 @@ export function selectSolveOptions(
 interface EvLiveState {
   pluggedIn: boolean;
   soc_percent: number;
+  charging: boolean;
+  chargingSessionStartedAtMs: number | null;
 }
 
 /** Read the EV's live plug state and SoC from Home Assistant, if configured. */
@@ -130,26 +140,49 @@ async function readEvStateFromHa(settings: Settings): Promise<EvLiveState | unde
       fetchHaEntityState({ haUrl: settings.haUrl, haToken: settings.haToken, entityId: settings.evPlugSensor }),
     ]);
     // Clamp so a misreporting sensor (e.g. 255 for "unknown") cannot distort the plan; NaN passes through.
-    const parsedHaSoc = socEntity ? parseFloat(socEntity.state) : Number.NaN;
-    const haSoc = Number.isFinite(parsedHaSoc) ? Math.min(100, Math.max(0, parsedHaSoc)) : Number.NaN;
     const chargeState = await loadEvChargeState();
-    const sensorUpdatedAtMs = Date.parse(socEntity?.last_updated ?? '');
-    const estimateUpdatedAtMs = Date.parse(chargeState.socUpdatedAt ?? '');
-    const sensorIsOlderThanEstimate = Number.isFinite(sensorUpdatedAtMs)
-      && Number.isFinite(estimateUpdatedAtMs)
-      && sensorUpdatedAtMs <= estimateUpdatedAtMs;
-    const soc_percent = chargeState.estimatedSocPercent == null
-      ? haSoc
-      : chargeState.charging === true || sensorIsOlderThanEstimate
-        ? Math.max(Number.isFinite(haSoc) ? haSoc : 0, chargeState.estimatedSocPercent)
-        : haSoc;
+    const lastVehicleSampleAtMs = Date.parse(chargeState.socSensorUpdatedAt ?? '');
+    const nowMs = Date.now();
+    const parked = isEvParked(plugEntity.state, chargeState.charging, chargeState.chargerEnabled);
+    // VW Connect may leave its last captured value unchanged while the car is
+    // parked. That value remains valid while locked, but only a newer captured
+    // sample may replace OptiVolt's estimate (including a manual correction).
+    const socSample = parseEvSocSample(socEntity, nowMs, parked);
+    const haSoc = socSample?.percent ?? Number.NaN;
+    const vehicleSampleIsFresh = !!socSample && nowMs - socSample.updatedAtMs <= 30 * 60_000;
+    const hasNewVehicleSample = vehicleSampleIsFresh
+      && (!Number.isFinite(lastVehicleSampleAtMs) || socSample!.updatedAtMs > lastVehicleSampleAtMs);
+    const hasNewParkedSample = !!socSample && parked
+      && isNewParkedEvSocSample(parked, socSample.updatedAtMs, lastVehicleSampleAtMs);
+    let trackedSoc = chargeState.estimatedSocPercent;
+    if (hasNewParkedSample) {
+      trackedSoc = haSoc;
+      await updateEvChargeTracking({
+        estimatedSocPercent: haSoc,
+        socUpdatedAt: new Date(nowMs).toISOString(),
+        socSensorValuePercent: haSoc,
+        socSensorUpdatedAt: socSample!.updatedAt,
+      });
+    }
+    const soc_percent = !Number.isFinite(haSoc) || (!vehicleSampleIsFresh && !hasNewParkedSample)
+      ? trackedSoc ?? Number.NaN
+      : trackedSoc == null || hasNewVehicleSample
+        ? haSoc
+        : chargeState.charging === true
+          ? Math.max(haSoc, trackedSoc)
+          : trackedSoc;
     const pluggedIn = plugEntity.state !== 'disconnected'
       && plugEntity.state !== 'unavailable'
       && plugEntity.state !== 'unknown'
       && plugEntity.state !== 'off';
     // soc_percent may be NaN (e.g. the car is away and the sensor is unavailable);
     // an away-charging plan can still proceed using the manual arrival-SoC override.
-    return { pluggedIn, soc_percent };
+    return {
+      pluggedIn,
+      soc_percent,
+      charging: chargeState.charging === true,
+      chargingSessionStartedAtMs: chargeState.chargingSessionStartedAtMs,
+    };
   } catch (err) {
     console.warn('Could not read EV state from HA:', err instanceof Error ? err.message : String(err));
     return undefined;
@@ -184,15 +217,62 @@ export async function getSolverInputs(): Promise<{
   settings: Settings;
   evState?: EvLiveState;
 }> {
-  const [settings, loadedData] = await Promise.all([loadSettings(), loadData()]);
+  let [settings, loadedData] = await Promise.all([loadSettings(), loadData()]);
   const startMs = getQuarterStart(new Date(), settings.stepSize_m);
 
   // Read the live EV state before normalizing schedule entries: pruning overdue departures and
   // converting departed trips both depend on an up-to-date plug state (persisted as evLastState).
   const evState = await readEvStateFromHa(settings);
 
-  const { data, changed } = normalizePersistedData(loadedData, evState, startMs);
+  let { data, changed } = normalizePersistedData(loadedData, evState, startMs);
   if (changed) await saveData(data);
+
+  const monthlyCalibration = getMonthlyCalibrationWindow(data.lastFullSocAt, startMs);
+  const automaticCycleActive = settings.monthlyBatteryCalibrationEnabled
+    && data.rebalanceState?.automatic === true;
+  const automaticCycleDue = settings.monthlyBatteryCalibrationEnabled && monthlyCalibration.due;
+  const manualHoldAlreadyStarted = settings.rebalanceEnabled
+    && data.rebalanceState?.startMs != null
+    && data.rebalanceState.automatic !== true;
+  if ((automaticCycleDue || automaticCycleActive) && !manualHoldAlreadyStarted
+    && data.rebalanceState?.automatic !== true) {
+    const deadlineMs = monthlyCalibration.deadlineMs > startMs
+      ? monthlyCalibration.deadlineMs
+      : startMs + MONTHLY_CALIBRATION_OVERDUE_GRACE_DAYS * 24 * 60 * 60 * 1000;
+    data = {
+      ...data,
+      rebalanceState: { startMs: null, automatic: true, deadlineMs },
+    };
+    settings = { ...settings, rebalanceEnabled: true };
+    await Promise.all([saveSettings(settings), saveData(data)]);
+    console.info('[battery-calibration] monthly full-charge window opened', {
+      timestamp: new Date(startMs).toISOString(),
+      lastFullSocAt: data.lastFullSocAt ?? null,
+      deadline: new Date(deadlineMs).toISOString(),
+    });
+  } else if (automaticCycleActive) {
+    let dataChanged = false;
+    const settingsChanged = !settings.rebalanceEnabled;
+    const currentRebalanceState = data.rebalanceState;
+    if (currentRebalanceState?.startMs == null
+      && currentRebalanceState?.deadlineMs != null
+      && currentRebalanceState.deadlineMs <= startMs) {
+      data = {
+        ...data,
+        rebalanceState: {
+          startMs: currentRebalanceState.startMs ?? null,
+          automatic: true,
+          deadlineMs: startMs + MONTHLY_CALIBRATION_OVERDUE_GRACE_DAYS * 24 * 60 * 60 * 1000,
+        },
+      };
+      dataChanged = true;
+    }
+    if (!settings.rebalanceEnabled) settings = { ...settings, rebalanceEnabled: true };
+    await Promise.all([
+      ...(dataChanged ? [saveData(data)] : []),
+      ...(settingsChanged ? [saveSettings(settings)] : []),
+    ]);
+  }
 
   const adjustedData = applyPredictionAdjustmentsToData(data);
   const { cfg, pricesKnownUntilMs } = buildSolverConfigFromSettings(settings, adjustedData, startMs, evState);
@@ -205,7 +285,7 @@ export async function getSolverInputs(): Promise<{
  * user settings.
  */
 async function finishCompletedRebalanceCycle(settings: Settings, data: Data): Promise<{ settings: Settings; data: Data }> {
-  const nextData = { ...data, rebalanceState: { startMs: null } };
+  const nextData = { ...data, rebalanceState: { startMs: null, automatic: false, deadlineMs: null } };
   const nextSettings = { ...settings, rebalanceEnabled: false };
   await Promise.all([saveSettings(nextSettings), saveData(nextData)]);
   return { settings: nextSettings, data: nextData };
@@ -214,8 +294,9 @@ async function finishCompletedRebalanceCycle(settings: Settings, data: Data): Pr
 /** Post-solve: stamp the hold start once the battery has actually reached the target SoC. */
 async function recordRebalanceStartIfAtTarget(settings: Settings, data: Data, startMs: number): Promise<Data> {
   if (data.rebalanceState?.startMs != null) return data;
-  if (data.soc.value < settings.maxSoc_percent) return data;
-  const nextData = { ...data, rebalanceState: { startMs } };
+  const targetSoc = data.rebalanceState?.automatic === true ? 100 : settings.maxSoc_percent;
+  if (data.soc.value < targetSoc) return data;
+  const nextData = { ...data, rebalanceState: { ...data.rebalanceState, startMs } };
   await saveData(nextData);
   return nextData;
 }
@@ -279,7 +360,7 @@ export async function computePlan({ updateData = false } = {}): Promise<ComputeP
   const solveOptions = selectSolveOptions(
     cfg,
     settings.solverTimeLimit_s,
-    settings.solverMipGapPercentByStrategy[cfg.strategy ?? 'aggressive'],
+    settings.solverMipGapPercentByStrategy?.[cfg.strategy ?? 'aggressive'] ?? 2,
   );
   // Warm-start hint from the previous plan (#187): consecutive solves differ
   // only marginally, so the previous binary skeleton usually completes to a
@@ -293,9 +374,13 @@ export async function computePlan({ updateData = false } = {}): Promise<ComputeP
         stepMin: timing.stepMin,
       })
     : undefined;
+  const availableThreads = availableParallelism();
+  const configuredMaxThreads = Number.isFinite(settings.solverMaxThreads) && settings.solverMaxThreads > 0
+    ? settings.solverMaxThreads
+    : availableThreads;
   const solverSettings = {
-    multiThreadingEnabled: settings.solverMultiThreadingEnabled,
-    maxThreads: Math.min(settings.solverMaxThreads, 64, availableParallelism()),
+    multiThreadingEnabled: settings.solverMultiThreadingEnabled !== false,
+    maxThreads: Math.min(configuredMaxThreads, 64, availableThreads),
   };
   const queuedAt = performance.now();
   let startedAt: number | undefined;
@@ -392,13 +477,39 @@ export async function computePlan({ updateData = false } = {}): Promise<ComputeP
   const summary = buildPlanSummary(rowsWithDess, cfg, diagnostics, rebalanceCtx);
 
   const rebalanceNudge = getRebalanceNudge(data);
+  const calibrationWindow = getMonthlyCalibrationWindow(data.lastFullSocAt, Date.now());
+  const automaticCalibration = settings.monthlyBatteryCalibrationEnabled
+    && data.rebalanceState?.automatic === true;
+  const monthlyCalibration = {
+    enabled: settings.monthlyBatteryCalibrationEnabled,
+    state: !settings.monthlyBatteryCalibrationEnabled
+      ? 'disabled' as const
+      : automaticCalibration
+        ? data.rebalanceState?.startMs != null
+          ? 'active' as const
+          : rebalanceWindow
+            ? 'scheduled' as const
+            : 'searching' as const
+        : 'waiting' as const,
+    searchAtMs: data.lastFullSocAt
+      ? new Date(data.lastFullSocAt).getTime() + 25 * 24 * 60 * 60 * 1000
+      : null,
+    deadlineMs: automaticCalibration
+      ? data.rebalanceState?.deadlineMs ?? calibrationWindow.deadlineMs
+      : data.lastFullSocAt
+        ? new Date(data.lastFullSocAt).getTime() + 28 * 24 * 60 * 60 * 1000
+        : null,
+    scheduledAtMs: rebalanceWindow
+      ? rows[rebalanceWindow.startIdx]?.timestampMs ?? null
+      : null,
+  };
 
-  lastPlan = { cfg, data, computedAtMs: Date.now(), inputsVersion, inputsChangedDuringSolve, pricesKnownUntilMs: pricesKnownUntilMs ?? null, timing, result, rows: rowsWithDess, summary, rebalanceWindow, rebalanceNudge };
+  lastPlan = { cfg, data, computedAtMs: Date.now(), inputsVersion, inputsChangedDuringSolve, pricesKnownUntilMs: pricesKnownUntilMs ?? null, timing, result, rows: rowsWithDess, summary, rebalanceWindow, rebalanceNudge, monthlyCalibration };
   return lastPlan;
 }
 
-export async function writePlanToVictron(rows: PlanRowWithDess[], stepMin: number): Promise<void> {
-  await setDynamicEssSchedule(rows, Math.min(DESS_SLOTS, rows.length), stepMin * 60);
+export async function writePlanToVictron(rows: PlanRowWithDess[], stepMin: number, initialSocPercent?: number): Promise<void> {
+  await setDynamicEssSchedule(rows, Math.min(DESS_SLOTS, rows.length), stepMin * 60, initialSocPercent);
   pushedPlanComputedAtMs = lastPlan?.computedAtMs ?? null;
   await recordSuccessfulVictronPush();
 }
@@ -443,7 +554,7 @@ export async function planAndMaybeWrite({
       throw new Error('Refusing to write schedule to Victron: solver inputs changed during the solve; recompute first');
     }
     try {
-      await writePlanToVictron(plan.rows, plan.timing.stepMin);
+      await writePlanToVictron(plan.rows, plan.timing.stepMin, plan.cfg.initialSoc_percent);
     } catch (error) {
       // The switch can be turned off while the optimizer is solving. Treat
       // that same intentional guard as a successful local calculation, while

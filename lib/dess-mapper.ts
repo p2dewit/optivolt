@@ -259,8 +259,10 @@ export function mapRowsToDessV2(rows: PlanRow[], cfg: SolverConfig, options: Des
     let strategy: number;
     let restrictions: number;
 
-    if (importCost <= gridChargeTp) {
-      // Electricity is cheap enough to charge the battery from grid
+    if (row.g2b > FLOW_EPSILON_W && importCost <= gridChargeTp) {
+      // Permit grid charging only in slots where the optimized plan actually
+      // scheduled it. A segment-level price threshold alone can otherwise
+      // let Victron charge in a slot whose optimized g2b flow is zero.
       strategy = Strategy.proBattery;
       restrictions = Restrictions.batteryToGrid; // allow grid→battery
       if (gridImport >= cfg.maxGridImport_W - FLOW_EPSILON_W || chargePower >= cfg.maxChargePower_W - FLOW_EPSILON_W) {

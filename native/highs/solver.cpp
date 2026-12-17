@@ -58,7 +58,7 @@ json solve(const json& request) {
   const std::string modelPath = createTemporaryModel(request["lpText"].get<std::string>());
   Highs highs;
   highs.setOptionValue("output_flag", false);
-  // HiGHS 1.15 supports parallel MIP tree search. The UI controls whether it
+  // HiGHS 1.16 supports parallel MIP tree search. The UI controls whether it
   // is enabled and the requested maximum thread count.
   const json solverSettings = request.value("solverSettings", json::object());
   const bool multiThreadingEnabled = solverSettings.value("multiThreadingEnabled", true);

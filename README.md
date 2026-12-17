@@ -2,11 +2,11 @@
 
 ## Changes in this fork — OptiVolt DESS
 
-This fork is based on [bmesuere/optivolt](https://github.com/bmesuere/optivolt), starting from upstream commit `410a954`. The additions below describe this personal fork. Version **3.0.1** in the page header identifies the current release.
+This fork is based on [bmesuere/optivolt](https://github.com/bmesuere/optivolt), starting from upstream commit `410a954`. The additions below describe this personal fork. Version **3.2** in the page header identifies the current release.
 
-## HiGHS 1.15.1 and parallel solving
+## HiGHS 1.16.1 and parallel solving
 
-OptiVolt 2.0 upgrades the solver from HiGHS **1.8.0** to **1.15.1**. The production build is native and supports multi-threaded solving, configured to use four threads/CPUs. In a six-day Green-strategy benchmark of roughly 665 quarter-hour slots, solve time was about **5.1 seconds**, compared with about **22.4 seconds** on the previous single-threaded solver—approximately **4.5× faster**. Solve times vary with the input data and model.
+OptiVolt 2.0 upgraded the native solver from HiGHS **1.8.0** to **1.15.1**. The native solver is now pinned to HiGHS **1.16.1**. It supports multi-threaded solving, configured to use four threads/CPUs. In a six-day Green-strategy benchmark of roughly 665 quarter-hour slots, solve time was about **5.1 seconds**, compared with about **22.4 seconds** on the previous single-threaded solver—approximately **4.5× faster**. Solve times vary with the input data and model.
 
 The Settings tab's **SOLVER** section lets you turn multi-threading on or off and set a maximum thread count. The selected count is limited to the CPUs available to OptiVolt. When multi-threading is off, native HiGHS uses one thread; the WebAssembly fallback is single-threaded.
 

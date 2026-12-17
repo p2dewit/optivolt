@@ -14,6 +14,8 @@ export function snapshotUI(els) {
     maxDischargePower_W: num(els.pdis?.value),
     maxGridImport_W: num(els.gimp?.value),
     maxGridExport_W: num(els.gexp?.value),
+    gridImportCorrectionFactor: num(els.gridImportCorrection?.value),
+    gridExportCorrectionFactor: num(els.gridExportCorrection?.value),
     chargeEfficiency_percent: num(els.etaC?.value),
     dischargeEfficiency_percent: num(els.etaD?.value),
     batteryCost_cent_per_kWh: num(els.bwear?.value),
@@ -24,6 +26,7 @@ export function snapshotUI(els) {
     terminalSocValuation: els.terminal?.value || "zero",
     terminalSocCustomPrice_cents_per_kWh: num(els.terminalCustom?.value),
     optimizerQuickSettings: parseQuickSettingSelection(els.optimizerQuickSettingsSelection?.value),
+    monthlyBatteryCalibrationEnabled: !!els.monthlyBatteryCalibrationEnabled?.checked,
 
     // DATA
     dataSources: {
@@ -40,6 +43,10 @@ export function snapshotUI(els) {
     sellCost_eur_per_kWh: num(els.sellCost?.value),
     vat_percent: num(els.vatPercent?.value),
     netMetering: !!els.netMetering?.checked,
+    showPricesInclVat: !!els.showPricesInclVat?.checked,
+    includeEnergyTaxInDayTotals: !!els.includeEnergyTaxInDayTotals?.checked,
+    dailyGridCharges_eur_per_day: num(els.dailyGridCharges?.value),
+    includeGridCharges: !!els.includeGridCharges?.checked,
     strategy: els.strategy?.value || "aggressive",
     liveBlockGuardMode: els.liveBlockGuardMode?.value || "off",
     pushToVictronEnabled: !!els.pushToVictron?.checked,
@@ -67,6 +74,7 @@ export function snapshotUI(els) {
     evEnabled: !!els.evEnabled?.checked,
     evMinChargeCurrent_A: num(els.evMinChargeCurrent?.value),
     evMaxChargeCurrent_A: num(els.evMaxChargeCurrent?.value),
+    evMinChargeBlock_minutes: num(els.evMinChargeBlock?.value),
     evBatteryCapacity_kWh: num(els.evBatteryCapacity?.value),
     evChargeEfficiency_percent: num(els.evChargeEfficiency?.value),
     evMaxSoc_percent: num(els.evMaxSoc?.value),
@@ -78,14 +86,23 @@ export function snapshotUI(els) {
     evChargeSwitch: els.evChargeSwitch?.value ?? '',
     evAcOutPowerL1Sensor: els.evAcOutPowerL1Sensor?.value ?? '',
     evAcOutPowerL2Sensor: els.evAcOutPowerL2Sensor?.value ?? '',
+    evGridLostAlarmSensor: els.evGridLostAlarmSensor?.value ?? '',
+    evGridOutageBehavior: els.evGridOutageBehavior?.value || 'stop',
     evVolkswagenChargingStatusSensor: els.evVolkswagenChargingStatusSensor?.value ?? '',
     evChargingPowerDeltaThreshold_W: num(els.evChargingPowerDeltaThreshold?.value),
+    evChargingPowerMinPhaseIncrease_percent: num(els.evChargingPowerMinPhaseIncrease?.value),
     evObservedChargingCurrent_A: num(els.evObservedChargingCurrent?.value),
     evClimateEntity: els.evClimateEntity?.value?.trim() ?? '',
     evPreheatLeadMinutes: num(els.evPreheatLeadMinutes?.value),
     evOutsideTemperatureSensor: els.evOutsideTemperatureSensor?.value ?? '',
+    evRangeTemperatureSensor1: els.evRangeTemperatureSensor1?.value ?? '',
+    evRangeTemperatureSensor2: els.evRangeTemperatureSensor2?.value ?? '',
     evWindowHeatingEntity: els.evWindowHeatingEntity?.value ?? '',
     evRangeSensor: els.evRangeSensor?.value ?? '',
+    evChargingPowerSensor: els.evChargingPowerSensor?.value ?? '',
+    evGxPowerSensor: els.evGxPowerSensor?.value ?? '',
+    evTotalChargedSensor: els.evTotalChargedSensor?.value ?? '',
+    evLastChargeSensor: els.evLastChargeSensor?.value ?? '',
     evRangeGaugeMax_km: num(els.evRangeGaugeMax?.value),
     evPicture: els.evPicture?.value ?? '',
 
@@ -108,6 +125,8 @@ export function hydrateUI(els, obj = {}) {
   setIfDef(els.pdis, obj.maxDischargePower_W);
   setIfDef(els.gimp, obj.maxGridImport_W);
   setIfDef(els.gexp, obj.maxGridExport_W);
+  setIfDef(els.gridImportCorrection, obj.gridImportCorrectionFactor);
+  setIfDef(els.gridExportCorrection, obj.gridExportCorrectionFactor);
   setIfDef(els.etaC, obj.chargeEfficiency_percent);
   setIfDef(els.etaD, obj.dischargeEfficiency_percent);
   setIfDef(els.bwear, obj.batteryCost_cent_per_kWh);
@@ -126,6 +145,9 @@ export function hydrateUI(els, obj = {}) {
   setIfDef(els.terminalCustom, obj.terminalSocCustomPrice_cents_per_kWh);
   if (obj.optimizerQuickSettings !== undefined) {
     writeQuickSettingSelection(els.optimizerQuickSettingsSelection, obj.optimizerQuickSettings);
+  }
+  if (els.monthlyBatteryCalibrationEnabled && obj.monthlyBatteryCalibrationEnabled != null) {
+    els.monthlyBatteryCalibrationEnabled.checked = !!obj.monthlyBatteryCalibrationEnabled;
   }
 
   // DATA
@@ -148,6 +170,10 @@ export function hydrateUI(els, obj = {}) {
   setFixedIfDef(els.sellCost, obj.sellCost_eur_per_kWh, 5);
   setFixedIfDef(els.vatPercent, obj.vat_percent, 2);
   if (els.netMetering && obj.netMetering != null) els.netMetering.checked = !!obj.netMetering;
+  if (els.showPricesInclVat) els.showPricesInclVat.checked = obj.showPricesInclVat !== false;
+  if (els.includeEnergyTaxInDayTotals) els.includeEnergyTaxInDayTotals.checked = obj.includeEnergyTaxInDayTotals === true;
+  setFixedIfDef(els.dailyGridCharges, obj.dailyGridCharges_eur_per_day, 4);
+  if (els.includeGridCharges) els.includeGridCharges.checked = obj.includeGridCharges !== false;
   if (els.strategy && obj.strategy != null) els.strategy.value = String(obj.strategy);
   if (els.liveBlockGuardMode && obj.liveBlockGuardMode != null) els.liveBlockGuardMode.value = String(obj.liveBlockGuardMode);
   if (els.pushToVictron && obj.pushToVictronEnabled != null) els.pushToVictron.checked = !!obj.pushToVictronEnabled;
@@ -189,6 +215,7 @@ export function hydrateUI(els, obj = {}) {
   }
   setIfDef(els.evMinChargeCurrent, obj.evMinChargeCurrent_A);
   setIfDef(els.evMaxChargeCurrent, obj.evMaxChargeCurrent_A);
+  setIfDef(els.evMinChargeBlock, obj.evMinChargeBlock_minutes ?? 0);
   setIfDef(els.evBatteryCapacity, obj.evBatteryCapacity_kWh);
   setIfDef(els.evChargeEfficiency, obj.evChargeEfficiency_percent);
   setIfDef(els.evMaxSoc, obj.evMaxSoc_percent);
@@ -200,14 +227,23 @@ export function hydrateUI(els, obj = {}) {
   setIfDef(els.evChargeSwitch, obj.evChargeSwitch);
   setIfDef(els.evAcOutPowerL1Sensor, obj.evAcOutPowerL1Sensor);
   setIfDef(els.evAcOutPowerL2Sensor, obj.evAcOutPowerL2Sensor);
+  setIfDef(els.evGridLostAlarmSensor, obj.evGridLostAlarmSensor);
+  setIfDef(els.evGridOutageBehavior, obj.evGridOutageBehavior ?? 'stop');
   setIfDef(els.evVolkswagenChargingStatusSensor, obj.evVolkswagenChargingStatusSensor);
   setIfDef(els.evChargingPowerDeltaThreshold, obj.evChargingPowerDeltaThreshold_W);
+  setIfDef(els.evChargingPowerMinPhaseIncrease, obj.evChargingPowerMinPhaseIncrease_percent);
   setIfDef(els.evObservedChargingCurrent, obj.evObservedChargingCurrent_A);
   setIfDef(els.evClimateEntity, obj.evClimateEntity);
   setIfDef(els.evPreheatLeadMinutes, obj.evPreheatLeadMinutes);
   setIfDef(els.evOutsideTemperatureSensor, obj.evOutsideTemperatureSensor);
+  setIfDef(els.evRangeTemperatureSensor1, obj.evRangeTemperatureSensor1);
+  setIfDef(els.evRangeTemperatureSensor2, obj.evRangeTemperatureSensor2);
   setIfDef(els.evWindowHeatingEntity, obj.evWindowHeatingEntity);
   setIfDef(els.evRangeSensor, obj.evRangeSensor);
+  setIfDef(els.evChargingPowerSensor, obj.evChargingPowerSensor);
+  setIfDef(els.evGxPowerSensor, obj.evGxPowerSensor);
+  setIfDef(els.evTotalChargedSensor, obj.evTotalChargedSensor);
+  setIfDef(els.evLastChargeSensor, obj.evLastChargeSensor);
   setIfDef(els.evRangeGaugeMax, obj.evRangeGaugeMax_km);
   setIfDef(els.evPicture, obj.evPicture);
 
@@ -443,7 +479,8 @@ export function updateRebalanceNudgeUI(els, nudge) {
 
   const recommended = !!nudge?.rebalanceRecommended;
   const alreadyEnabled = !!els.rebalanceEnabled?.checked;
-  const shouldShow = recommended && !alreadyEnabled;
+  const automaticCalibration = !!els.monthlyBatteryCalibrationEnabled?.checked;
+  const shouldShow = recommended && !alreadyEnabled && !automaticCalibration;
   els.rebalanceNudge.classList.toggle("hidden", !shouldShow);
 
   if (shouldShow) {
@@ -453,6 +490,61 @@ export function updateRebalanceNudgeUI(els, nudge) {
       ? `Battery has not reached 100% in over ${threshold} days. Consider scheduling battery rebalancing.`
       : `Battery last reached 100% ${days} days ago. Consider scheduling battery rebalancing.`;
   }
+}
+
+export function updateMonthlyBatteryCalibrationUI(els, calibration) {
+  const status = els.monthlyBatteryCalibrationStatus;
+  const planRow = els.monthlyCalibrationPlanRow;
+  const planStatus = els.monthlyCalibrationPlanStatus;
+  const enabled = !!els.monthlyBatteryCalibrationEnabled?.checked && calibration?.enabled !== false;
+  if (status) status.hidden = !enabled;
+  if (planRow) planRow.classList.toggle('hidden', !enabled);
+  if (!enabled) return;
+
+  const formatDateTime = (timestamp) => {
+    if (timestamp == null) return null;
+    if (!Number.isFinite(Number(timestamp))) return null;
+    return new Intl.DateTimeFormat(undefined, {
+      weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
+    }).format(new Date(Number(timestamp)));
+  };
+  const scheduledAt = formatDateTime(calibration?.scheduledAtMs);
+  const searchAt = formatDateTime(calibration?.searchAtMs);
+  const deadline = formatDateTime(calibration?.deadlineMs);
+  let message;
+  let planMessage;
+
+  switch (calibration?.state) {
+    case 'scheduled':
+      message = scheduledAt
+        ? `Automatic calibration scheduled for ${scheduledAt}${deadline ? ` (complete by ${deadline})` : ''}.`
+        : `Searching for the lowest-cost full-charge window${deadline ? `; complete by ${deadline}` : ''}.`;
+      planMessage = scheduledAt
+        ? `Scheduled for ${scheduledAt}${deadline ? ` (complete by ${deadline})` : ''}.`
+        : `Searching for the lowest-cost charge${deadline ? `; complete by ${deadline}` : ''}.`;
+      break;
+    case 'active':
+      message = 'Automatic calibration is active: the battery has reached 100% and is in its configured hold period.';
+      planMessage = 'Active: battery is at 100% and in its configured hold period.';
+      break;
+    case 'searching':
+      message = `Searching the plan for the lowest-cost 100% charge${deadline ? `; complete by ${deadline}` : ''}.`;
+      planMessage = `Searching for the lowest-cost charge${deadline ? `; complete by ${deadline}` : ''}.`;
+      break;
+    default:
+      message = searchAt && Number(calibration?.searchAtMs) > Date.now()
+        ? `Automatic calibration is enabled. The next search starts ${searchAt}${deadline ? `; target completion ${deadline}` : ''}.`
+        : calibration?.searchAtMs != null
+          ? 'Automatic calibration is due and will start after the current manual battery hold.'
+          : 'Automatic calibration is enabled and will schedule the first full charge from the current forecast.';
+      planMessage = searchAt && Number(calibration?.searchAtMs) > Date.now()
+        ? `Search starts ${searchAt}${deadline ? `; target completion ${deadline}` : ''}.`
+        : calibration?.searchAtMs != null
+          ? 'Due; waiting for the current manual battery hold to finish.'
+          : 'Enabled; first full charge will be scheduled from the current forecast.';
+  }
+  if (status) status.textContent = message;
+  if (planStatus) planStatus.textContent = planMessage;
 }
 
 export function updateTerminalCustomUI(els) {

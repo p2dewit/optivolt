@@ -1,5 +1,5 @@
 FROM debian:13-slim AS builder
-ARG HIGHS_VERSION=v1.15.1
+ARG HIGHS_VERSION=v1.16.1
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential ca-certificates cmake git nlohmann-json3-dev libz-dev \
     && rm -rf /var/lib/apt/lists/*

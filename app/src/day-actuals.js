@@ -3,6 +3,7 @@ import { drawFlowsBarStackSigned } from './charts.js';
 import { aggregateRowsHourly, dailyGridEnergyTotals, resolveFlowsResolution } from './plan-view.js';
 import { mountViewToggles, subscribeViewToggles } from './view-toggles.js';
 import { getPlan, subscribePlan } from './plan-store.js';
+import { displayPriceRows, displayPriceTotals, priceDisplayMultiplier } from './price-display.js?v=20261215-prices-vat-v1';
 
 const REVENUE_KEY = 'optivolt:showActualRevenueLine';
 const ACTIVE = 'rounded-full px-2.5 py-1 text-xs font-medium bg-white text-ink shadow-sm dark:bg-slate-700 dark:text-slate-100 transition-all';
@@ -43,6 +44,26 @@ function addDays(key, amount) {
   d.setUTCDate(d.getUTCDate() + amount);
   return d.toISOString().slice(0, 10);
 }
+function planStepMs(planRows) {
+  if (!Array.isArray(planRows)) return SLOT_MS;
+  for (let index = 1; index < planRows.length; index += 1) {
+    const gap = Number(planRows[index]?.timestampMs) - Number(planRows[index - 1]?.timestampMs);
+    if (Number.isFinite(gap) && gap > 0) return gap;
+  }
+  return SLOT_MS;
+}
+function latestPlannedDateKey(planRows, timeZone, todayKey) {
+  const tomorrowKey = addDays(todayKey, 1);
+  if (!Array.isArray(planRows) || planRows.length === 0) return tomorrowKey;
+  const latestTimestamp = planRows.reduce((latest, row) => {
+    const timestamp = Number(row?.timestampMs);
+    return Number.isFinite(timestamp) ? Math.max(latest, timestamp) : latest;
+  }, Number.NEGATIVE_INFINITY);
+  if (!Number.isFinite(latestTimestamp)) return tomorrowKey;
+  const lastCoveredMs = latestTimestamp + planStepMs(planRows) - 1;
+  const planDateKey = dateKeyAt(new Date(lastCoveredMs), timeZone);
+  return planDateKey > tomorrowKey ? planDateKey : tomorrowKey;
+}
 function dayDifference(dateKey, referenceKey) {
   return Math.round((Date.parse(`${dateKey}T00:00:00Z`) - Date.parse(`${referenceKey}T00:00:00Z`)) / 86_400_000);
 }
@@ -76,6 +97,35 @@ function planAt(planRows, timestampMs) {
   const row = [...planRows].reverse().find(r => r.timestampMs <= timestampMs && timestampMs < r.timestampMs + stepMs);
   if (!row) return null;
   return { ...row, stepMs };
+}
+
+function planRebalanceRange(plan) {
+  const window = plan?.rebalanceWindow;
+  const rows = plan?.rows;
+  if (!window || !Array.isArray(rows)) return null;
+  const start = rows[window.startIdx];
+  const last = rows[window.endIdx];
+  if (!start || !last) return null;
+  const stepMs = planStepMs(rows);
+  return { startMs: start.timestampMs, endMs: last.timestampMs + stepMs };
+}
+
+function mapRebalanceRangeToChartRows(range, rows, stepSize_m) {
+  if (!range || !Array.isArray(rows) || rows.length === 0) return null;
+  const chartStepMs = Number(stepSize_m) * 60_000;
+  const indexes = rows.flatMap((row, index) => {
+    const rowStart = Number(row.timestampMs);
+    return rowStart < range.endMs && rowStart + chartStepMs > range.startMs ? [index] : [];
+  });
+  return indexes.length ? { startIdx: indexes[0], endIdx: indexes[indexes.length - 1] } : null;
+}
+
+function formatTimeRange(range, timeZone) {
+  if (!range) return null;
+  const format = timestamp => new Intl.DateTimeFormat('nl-NL', {
+    timeZone, hour: '2-digit', minute: '2-digit',
+  }).format(new Date(timestamp));
+  return `${format(range.startMs)}–${format(range.endMs)}`;
 }
 
 export function plannedRangeTotals(startMs, endMs, planRows) {
@@ -122,13 +172,34 @@ export function dayActualsTooltipPrices(actual, planned) {
   };
 }
 
-export function actualTotalsByCoverage(totals) {
+export function actualTotalsFromServer(totals) {
   if (!totals) return null;
   return {
     result_cents: Number.isFinite(totals.result_cents) ? totals.result_cents : null,
     costs_cents: Number.isFinite(totals.costs_cents) ? totals.costs_cents : null,
     revenue_cents: Number.isFinite(totals.revenue_cents) ? totals.revenue_cents : null,
     batteryCosts_cents: Number.isFinite(totals.batteryCosts_cents) ? totals.batteryCosts_cents : null,
+  };
+}
+
+export function dailyGridChargeCents(dailyGridCharges_eur_per_day, includeGridCharges, priceMultiplier = 1) {
+  if (!includeGridCharges) return 0;
+  const amount = Number(dailyGridCharges_eur_per_day);
+  if (!Number.isFinite(amount) || amount < 0 || !Number.isFinite(priceMultiplier)) return 0;
+  return amount * 100 * priceMultiplier;
+}
+
+export function addDailyGridCharge(totals, dailyGridCharges_eur_per_day, includeGridCharges, priceMultiplier = 1) {
+  if (!totals) return null;
+  const chargeCents = dailyGridChargeCents(dailyGridCharges_eur_per_day, includeGridCharges, priceMultiplier);
+  if (!chargeCents) return totals;
+  const costs = Number.isFinite(totals.costs_cents) ? totals.costs_cents + chargeCents : null;
+  const revenue = Number.isFinite(totals.revenue_cents) ? totals.revenue_cents : null;
+  const batteryCosts = Number.isFinite(totals.batteryCosts_cents) ? totals.batteryCosts_cents : null;
+  return {
+    ...totals,
+    costs_cents: costs,
+    result_cents: costs === null || revenue === null || batteryCosts === null ? null : revenue - costs - batteryCosts,
   };
 }
 
@@ -161,6 +232,7 @@ export function initDayActuals(els) {
 
   function updateNavigation() {
     const todayKey = dateKeyAt(new Date(), payload.timeZone);
+    const maxDateKey = latestPlannedDateKey(plan?.rows, payload.timeZone, todayKey);
     const offset = dayDifference(payload.dateKey, todayKey);
     const selected = daySelectorLabel(payload.dateKey, todayKey, payload.timeZone);
     if (els.dayActualsPrev) {
@@ -169,13 +241,13 @@ export function initDayActuals(els) {
     }
     if (els.dayActualsNext) {
       els.dayActualsNext.textContent = offset === 0 ? 'Tomorrow →' : 'Next day →';
-      els.dayActualsNext.hidden = offset >= 1;
+      els.dayActualsNext.hidden = payload.dateKey >= maxDateKey;
     }
     if (els.dayActualsDay) els.dayActualsDay.textContent = selected;
     if (els.dayActualsDate) {
       els.dayActualsDate.value = payload.dateKey;
       els.dayActualsDate.min = archiveRange.minDate ?? todayKey;
-      els.dayActualsDate.max = addDays(todayKey, 1);
+      els.dayActualsDate.max = maxDateKey;
     }
   }
 
@@ -241,27 +313,38 @@ export function initDayActuals(els) {
     updateNavigation();
     const rows = chartRows();
     const energy = dailyGridEnergyTotals(rows, 15, payload.timeZone).find(day => day.date === payload.dateKey);
+    const dayStartMs = new Date(payload.start).getTime();
+    const dayEndMs = new Date(payload.end).getTime();
+    const plannedRowsForDay = (plan?.rows ?? []).filter(row => row.timestampMs >= dayStartMs && row.timestampMs < dayEndMs);
+    const planWindow = planRebalanceRange(plan);
+    const dayRebalanceRange = planWindow && planWindow.startMs < dayEndMs && planWindow.endMs > dayStartMs
+      ? planWindow
+      : null;
     const hasEnergyData = dayOffset < 0
       ? payload.rows.length > 0
       : dayOffset === 0
-        ? payload.rows.length > 0 || (plan?.rows?.length ?? 0) > 0
-        : (plan?.rows?.length ?? 0) > 0;
+        ? payload.rows.length > 0 || plannedRowsForDay.length > 0
+        : plannedRowsForDay.length > 0;
     if (els.dayGridImportActual) els.dayGridImportActual.textContent = hasEnergyData ? formatKWh(energy?.actualImportKWh ?? 0) : '—';
     if (els.dayGridImportPlanned) els.dayGridImportPlanned.textContent = hasEnergyData ? formatKWh(energy?.plannedImportKWh ?? 0) : '—';
     if (els.dayGridExportActual) els.dayGridExportActual.textContent = hasEnergyData ? formatKWh(energy?.actualExportKWh ?? 0) : '—';
     if (els.dayGridExportPlanned) els.dayGridExportPlanned.textContent = hasEnergyData ? formatKWh(energy?.plannedExportKWh ?? 0) : '—';
+    const priceMultiplier = priceDisplayMultiplier(els.showPricesInclVat?.checked, els.vatPercent?.value);
+    const displayRows = displayPriceRows(rows, priceMultiplier);
     const resolution = resolveFlowsResolution(24);
-    const visibleRows = resolution === '60' ? aggregateRowsHourly(rows, 15) : rows;
+    const visibleRows = resolution === '60' ? aggregateRowsHourly(displayRows, 15) : displayRows;
+    const chartStepSize_m = resolution === '60' ? 60 : 15;
+    const chartRebalanceWindow = mapRebalanceRangeToChartRows(dayRebalanceRange, visibleRows, chartStepSize_m);
     toggles.update({ hasExtended: false, resolution });
-    const marker = dayOffset === 0 ? { timestampMs: new Date(payload.observedAt).getTime(), startMs: new Date(payload.start).getTime(), stepMs: resolution === '60' ? 3_600_000 : SLOT_MS } : null;
-    const chartSignature = JSON.stringify({ resolution, revenue, marker, rows: visibleRows });
+    const marker = dayOffset === 0 ? { timestampMs: new Date(payload.observedAt).getTime(), startMs: new Date(payload.start).getTime(), stepMs: chartStepSize_m * 60_000 } : null;
+    const chartSignature = JSON.stringify({ resolution, revenue, marker, chartRebalanceWindow, rows: visibleRows });
     if (chartSignature !== lastChartSignature) {
-      drawFlowsBarStackSigned(els.actualFlows, visibleRows, resolution === '60' ? 60 : 15, null, null, revenue, marker, { splitActualPlanned: true });
+      drawFlowsBarStackSigned(els.actualFlows, visibleRows, chartStepSize_m, chartRebalanceWindow, null, revenue, marker, { splitActualPlanned: true });
       lastChartSignature = chartSignature;
     }
 
-    const dayStart = new Date(payload.start).getTime();
-    const dayEnd = new Date(payload.end).getTime();
+    const dayStart = dayStartMs;
+    const dayEnd = dayEndMs;
     const observedAt = new Date(payload.observedAt).getTime();
     const plannedTotals = dayOffset > 0
       ? plannedDayTotals(dayStart, dayEnd, plan?.rows)
@@ -272,7 +355,12 @@ export function initDayActuals(els) {
     const totals = dayOffset === 0
       ? addActualAndPlanned(todayPayload?.totals, plannedRest)
       : dayOffset < 0 ? payload.totals : plannedTotals?.totals;
-    const displayedTotals = actualTotalsByCoverage(totals);
+    const displayedTotals = addDailyGridCharge(
+      displayPriceTotals(actualTotalsFromServer(totals), priceMultiplier),
+      els.dailyGridCharges?.value,
+      els.includeGridCharges?.checked,
+      priceMultiplier,
+    );
     setFinancialValue(els.dayResult, displayedTotals?.result_cents);
     setNeutralFinancialValue(els.dayCosts, displayedTotals?.costs_cents);
     setFinancialValue(els.dayRevenue, displayedTotals?.revenue_cents);
@@ -283,11 +371,14 @@ export function initDayActuals(els) {
         .format(new Date(`${date}T12:00:00Z`));
     const at = new Intl.DateTimeFormat('nl-NL', { timeZone: payload.timeZone, hour: '2-digit', minute: '2-digit' }).format(new Date(payload.observedAt));
     if (dayOffset > 0) {
-      els.dayActualsStatus.textContent = !plan?.rows?.length
-        ? `No planned power flows available for ${label.toLowerCase()} (${date}).`
+      const rebalancingNote = dayRebalanceRange
+        ? ` Battery calibration/rebalancing planned ${formatTimeRange(dayRebalanceRange, payload.timeZone)}.`
+        : '';
+      els.dayActualsStatus.textContent = plannedRowsForDay.length === 0
+        ? `No planned power flows available for ${label.toLowerCase()} (${date}).${rebalancingNote}`
         : plannedTotals.complete
-          ? `Planned power flows and daily costs for ${label.toLowerCase()} (${date}).`
-          : `Partial plan for ${label.toLowerCase()} (${date}); daily totals appear when the plan covers the full day.`;
+          ? `Planned power flows and daily costs for ${label.toLowerCase()} (${date}).${rebalancingNote}`
+          : `Partial plan for ${label.toLowerCase()} (${date}); daily totals appear when the plan covers the full day.${rebalancingNote}`;
       return;
     }
     const quality = payload.quality;
@@ -316,11 +407,16 @@ export function initDayActuals(els) {
       render();
     } catch (error) { els.dayActualsStatus.textContent = `Day actuals unavailable: ${error.message}`; }
   }
+  els.dailyGridCharges?.addEventListener("input", render);
+  els.dailyGridCharges?.addEventListener("change", render);
+  els.includeGridCharges?.addEventListener("change", render);
   function changeDay(offset) {
     const base = payload?.dateKey ?? selectedDateKey ?? dateKeyAt(new Date(), payload?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? 'Europe/Amsterdam');
     const next = addDays(base, offset);
-    const today = dateKeyAt(new Date(), payload?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? 'Europe/Amsterdam');
-    if (next > addDays(today, 1) || (archiveRange.minDate && next < archiveRange.minDate)) return;
+    const timeZone = payload?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? 'Europe/Amsterdam';
+    const today = dateKeyAt(new Date(), timeZone);
+    const maxDate = latestPlannedDateKey(plan?.rows, timeZone, today);
+    if (next > maxDate || (archiveRange.minDate && next < archiveRange.minDate)) return;
     selectedDateKey = next;
     payload = null;
     void refresh();
@@ -329,6 +425,14 @@ export function initDayActuals(els) {
   els.dayActualsNext?.addEventListener('click', () => changeDay(1));
   els.dayActualsDate?.addEventListener('change', () => {
     if (!els.dayActualsDate.value) return;
+    const timeZone = payload?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? 'Europe/Amsterdam';
+    const today = dateKeyAt(new Date(), timeZone);
+    const maxDate = latestPlannedDateKey(plan?.rows, timeZone, today);
+    if (els.dayActualsDate.value > maxDate
+      || (archiveRange.minDate && els.dayActualsDate.value < archiveRange.minDate)) {
+      updateNavigation();
+      return;
+    }
     selectedDateKey = els.dayActualsDate.value;
     payload = null;
     void refresh();
@@ -340,6 +444,7 @@ export function initDayActuals(els) {
   });
   subscribeViewToggles(render);
   subscribePlan(nextPlan => { plan = nextPlan; render(); });
+  window.addEventListener('optivolt:price-display-changed', render);
   void refresh();
   setInterval(() => { void refresh(); }, 60_000);
 }

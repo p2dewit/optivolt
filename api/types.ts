@@ -33,6 +33,10 @@ export interface Settings {
   maxDischargePower_W: number;
   maxGridImport_W: number;
   maxGridExport_W: number;
+  /** Multiplier applied to measured positive grid power in historical actuals. */
+  gridImportCorrectionFactor: number;
+  /** Multiplier applied to measured negative grid power in historical actuals. */
+  gridExportCorrectionFactor: number;
   chargeEfficiency_percent: number;
   dischargeEfficiency_percent: number;
   batteryCost_cent_per_kWh: number;
@@ -42,6 +46,7 @@ export interface Settings {
   terminalSocCustomPrice_cents_per_kWh: number;
   optimizerQuickSettings: string[];
   dataSources: DataSources;
+  monthlyBatteryCalibrationEnabled: boolean;
   rebalanceEnabled: boolean;
   rebalanceHoldHours: number;
   haUrl: string;
@@ -49,6 +54,7 @@ export interface Settings {
   evEnabled: boolean;
   evMinChargeCurrent_A: number;
   evMaxChargeCurrent_A: number;
+  evMinChargeBlock_minutes: number;
   evBatteryCapacity_kWh: number;
   evSocSensor: string;
   evPlugSensor: string;
@@ -56,14 +62,23 @@ export interface Settings {
   evChargeSwitch: string;
   evAcOutPowerL1Sensor: string;
   evAcOutPowerL2Sensor: string;
+  evGridLostAlarmSensor: string;
+  evGridOutageBehavior: 'stop' | 'continue';
   evVolkswagenChargingStatusSensor: string;
   evChargingPowerDeltaThreshold_W: number;
+  evChargingPowerMinPhaseIncrease_percent: number;
   evObservedChargingCurrent_A: number;
   evClimateEntity: string;
   evPreheatLeadMinutes: number;
   evOutsideTemperatureSensor: string;
+  evRangeTemperatureSensor1: string;
+  evRangeTemperatureSensor2: string;
   evWindowHeatingEntity: string;
   evRangeSensor: string;
+  evChargingPowerSensor: string;
+  evGxPowerSensor: string;
+  evTotalChargedSensor: string;
+  evLastChargeSensor: string;
   evRangeGaugeMax_km: number;
   evPicture: string;
   evChargeEfficiency_percent: number;
@@ -79,6 +94,13 @@ export interface Settings {
   sellCost_eur_per_kWh: number;
   vat_percent: number;
   netMetering: boolean;
+  showPricesInclVat: boolean;
+  /** Whether energy tax is included in DAY ACTUALS import and export amounts. */
+  includeEnergyTaxInDayTotals: boolean;
+  /** Enexis grid charges per day, stored including VAT and adjusted for display VAT in DAY ACTUALS. */
+  dailyGridCharges_eur_per_day: number;
+  /** Whether the daily grid charge is included in DAY ACTUALS cost totals. */
+  includeGridCharges: boolean;
   strategy: Strategy;
   liveBlockGuardMode: 'off' | 'monitor' | 'automatic';
   pushToVictronEnabled: boolean;
@@ -109,6 +131,10 @@ export interface SocData {
 
 export interface RebalanceState {
   startMs: number | null;
+  /** True when this hold cycle was started automatically for monthly calibration. */
+  automatic?: boolean;
+  /** Latest timestamp at which the automatic full-charge hold may finish. */
+  deadlineMs?: number | null;
 }
 
 export type PredictionAdjustmentSeries = 'load' | 'pv';

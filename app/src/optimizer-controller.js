@@ -9,15 +9,16 @@ import { renderTable } from "./table.js";
 import { debounce } from "./utils.js";
 import { saveConfig } from "./config-store.js";
 import { fetchLastPlan, requestRemoteSolve } from "./api/api.js";
-import { updateEvPanel, collectEvSettings, initEvPanelToggles, refreshEvSocChart } from "./ev-tab.js";
+import { updateEvPanel, collectEvSettings, initEvPanelToggles, refreshEvSocChart } from "./ev-tab.js?v=20261216-ev-per-phase-v1";
 import {
   snapshotUI,
   updatePlanMeta,
   updateRebalanceNudgeUI,
+  updateMonthlyBatteryCalibrationUI,
   updateSummaryUI,
   updatePlanCostsUI,
   setPlanStrategyCalculating,
-} from "./state.js";
+} from "./state.js?v=20261215-prices-vat-v1";
 import { dailyGridEnergyTotals, localDateKey, resolvePlanView, storeViewRange, storeFlowsResolution } from "./plan-view.js";
 import {
   beginPlanRequest,
@@ -27,8 +28,9 @@ import {
   subscribePlan,
 } from "./plan-store.js";
 import { mountViewToggles, subscribeViewToggles } from "./view-toggles.js";
-import { getEvDisplayedSocPercent } from "./ev-settings.js";
+import { getEvDisplayedSocPercent } from "./ev-settings.js?v=20261211-ev-fresh-pair-v1";
 import { renderNowPanel, startNowPanelTicker } from "./now-panel.js";
+import { displayPriceRows, displayPriceSummary, priceDisplayMultiplier } from "./price-display.js?v=20261215-prices-vat-v1";
 import { fetchLiveBlockGuardStatus, refreshLiveBlockGuard as requestLiveBlockGuardRefresh, updateLiveBlockGuardMonitorPlan } from "./api/api.js";
 
 const CHART_PLACEHOLDER_IDLE = "Run the optimizer to see results";
@@ -72,6 +74,7 @@ export function createOptimizerController({
     updateEvPanel,
     updatePlanMeta,
     updateRebalanceNudgeUI,
+    updateMonthlyBatteryCalibrationUI,
     updateSummaryUI,
     ...services,
   };
@@ -204,21 +207,29 @@ export function createOptimizerController({
   // table, Now panel, EV panel.
   function renderPlan(plan) {
     const { rows } = plan;
+    const priceMultiplier = priceDisplayMultiplier(els.showPricesInclVat?.checked, els.vatPercent?.value);
 
     // Plan end is the last planned slot's start, not the boundary after it.
     deps.updatePlanMeta(els, plan.tsStart, rows[rows.length - 1]?.timestampMs ?? null);
-    deps.updateSummaryUI(els, plan.summary);
+    deps.updateSummaryUI(els, displayPriceSummary(plan.summary, priceMultiplier));
     deps.updateRebalanceNudgeUI(els, plan.rebalanceNudge);
+    deps.updateMonthlyBatteryCalibrationUI(els, plan.monthlyCalibration);
 
     const cfgForViz = getVizConfig();
 
     renderVisuals();
     renderNowPanel(els, {
-      rows,
+      rows: displayPriceRows(rows, priceMultiplier),
       stepSize_m: cfgForViz.stepSize_m,
       initialSoc_percent: plan.initialSoc_percent,
     });
-    deps.updateEvPanel(els, rows, plan.summary, cfgForViz.stepSize_m, getEvSettings());
+    deps.updateEvPanel(
+      els,
+      rows,
+      plan.summary,
+      cfgForViz.stepSize_m,
+      getEvSettings(),
+    );
     onPlanRows(rows);
   }
 
@@ -360,8 +371,9 @@ export function createOptimizerController({
 
   function renderScheduleTable(planView = currentPlanView()) {
     if (!planView.rows.length) return false;
+    const priceMultiplier = priceDisplayMultiplier(els.showPricesInclVat?.checked, els.vatPercent?.value);
     deps.renderTable({
-      rows: planView.rows,
+      rows: displayPriceRows(planView.rows, priceMultiplier),
       cfg: getVizConfig(),
       targets: { table: els.table, tableUnit: els.tableUnit },
       showKwh: !!els.tableKwh?.checked,
@@ -375,25 +387,28 @@ export function createOptimizerController({
   // Re-render charts + table from the stored plan (no solve).
   function renderVisuals() {
     const planView = currentPlanView();
-    updatePlanCostsUI(els, planView.rows, els.strategy?.value);
+    const priceMultiplier = priceDisplayMultiplier(els.showPricesInclVat?.checked, els.vatPercent?.value);
+    const displayRows = displayPriceRows(planView.rows, priceMultiplier);
+    const displayChartRows = displayPriceRows(planView.chartRows, priceMultiplier);
+    updatePlanCostsUI(els, displayRows, els.strategy?.value);
     const cfg = getVizConfig();
     const dailyGridTotals = dailyGridEnergyTotals(planView.rows, cfg.stepSize_m)
       .filter(day => day.date !== localDateKey(Date.now()));
     if (els.planDailyEnergySection) els.planDailyEnergySection.hidden = dailyGridTotals.length === 0;
     if (!planView.rows.length) return false;
-    const { rows, chartRows, chartStepSize_m, chartRebalanceWindow } = planView;
+    const { rows, chartStepSize_m, chartRebalanceWindow } = planView;
     const evSettings = getEvSettings();
 
     viewToggles.update(planView);
 
     deps.drawFlowsBarStackSigned(
-      els.flows, chartRows, chartStepSize_m, chartRebalanceWindow, evSettings, els.showNetRevenue?.getAttribute("aria-pressed") === "true",
+      els.flows, displayChartRows, chartStepSize_m, chartRebalanceWindow, evSettings, els.showNetRevenue?.getAttribute("aria-pressed") === "true",
       null, { dailyGridTotals },
     );
     const currentEvSoc = getEvDisplayedSocPercent(els);
     deps.drawSocChart(els.soc, rows, cfg.stepSize_m, evSettings,
       currentEvSoc);
-    deps.drawPricesStepLines(els.prices, rows, cfg.stepSize_m, getPlan().pricesKnownUntilMs);
+    deps.drawPricesStepLines(els.prices, displayRows, cfg.stepSize_m, getPlan().pricesKnownUntilMs);
     deps.drawLoadPvGrouped(els.loadpv, rows, cfg.stepSize_m);
     renderScheduleTable(planView);
     return true;
@@ -536,6 +551,12 @@ export function createOptimizerController({
     queuePersistSnapshot,
     renderScheduleTable,
     renderVisuals,
+    renderPriceDisplay() {
+      const plan = getPlan();
+      if (!plan.rows.length) return false;
+      renderPlan(plan);
+      return true;
+    },
     refreshEvSocVisuals() {
       const plan = getPlan();
       if (!plan.rows.length) return;

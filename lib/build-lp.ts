@@ -19,6 +19,7 @@ export function buildLP({
   minSoc_percent = 20,
   maxSoc_percent = 100,
   maxChargePower_W = 3600,
+  chargePowerSocCurve_dcW = [],
   maxDischargePower_W = 4000,
   maxGridImport_W = 2500,
   maxGridExport_W = 5000,
@@ -74,6 +75,19 @@ export function buildLP({
   const dischargeWhPerW = stepHours / (dischargeEfficiency_percent / 100); // Wh lost from battery per W discharged
   const batteryCost_cents = 0.5 * batteryCost_cent_per_kWh * priceCoeff; // c€ cost per W throughput (charge+discharge)
   const idleDrain_Wh = idleDrain_W * stepHours; // Wh lost from battery per slot due to inverter idle consumption
+  const chargeCurvePoints = chargePowerSocCurve_dcW
+    .filter(point => Number.isFinite(point.soc_percent) && Number.isFinite(point.power_W))
+    .sort((a, b) => a.soc_percent - b.soc_percent);
+  const chargeCurveLines = chargeCurvePoints.slice(1).flatMap((point, index) => {
+    const previous = chargeCurvePoints[index];
+    const deltaSoc = point.soc_percent - previous.soc_percent;
+    if (deltaSoc <= 0) return [];
+    const slope_W_per_percent = (point.power_W - previous.power_W) / deltaSoc;
+    return [{
+      slope_W_per_percent,
+      intercept_W: previous.power_W - slope_W_per_percent * previous.soc_percent,
+    }];
+  });
 
   const terminalPrice_cents_per_Wh = selectTerminalPriceCentsPerKWh(terminalSocValuation, importPrice, terminalSocCustomPrice_cents_per_kWh) / 1000 * (dischargeEfficiency_percent / 100); // c€/Wh
   // EV energy is consumed as driving fuel (never discharged back to the house), so no discharge-efficiency factor.
@@ -117,6 +131,9 @@ export function buildLP({
   const evMaxPow_W      = ev?.evMaxChargePower_W ?? 0;
   const evChargeWhPerW  = stepHours * ((ev?.evChargeEfficiency_percent ?? 100) / 100);
   const evMinChargeWhPerSlot = evMinPow_W * evChargeWhPerW;
+  const evMinBlockSlots = evActive
+    ? Math.max(0, Math.ceil((ev?.evMinChargeBlock_minutes ?? 0) / stepSize_m))
+    : 0;
 
   // Availability map: clamp windows to [0, T], drop empties, then derive per-slot availability,
   // the SoC-reset points (window starts that re-anchor the SoC chain), and the last slot the EV
@@ -307,7 +324,23 @@ export function buildLP({
   // Limits per slot
   for (let t = 0; t < T; t++) {
     // Charge/discharge limits
-    lines.push(` c_charge_cap_${t}: ${gridToBattery(t)} + ${pvToBattery(t)} <= ${maxChargePower_W}`);
+    const batteryCharge = `${gridToBattery(t)} + ${pvToBattery(t)}`;
+    lines.push(` c_charge_cap_${t}: ${batteryCharge} <= ${maxChargePower_W}`);
+    // The BMS ceiling is defined on the battery's DC side; solver charge power
+    // is on the AC side, so convert using the same efficiency as SOC evolution.
+    // Use predicted SoC at the start of the slot, so a charge/discharge mix in
+    // one slot cannot make the model evade the taper ceiling.
+    const dcToAc = 1 / Math.max(0.01, chargeEfficiency_percent / 100);
+    const socWhFactor = 100 / batteryCapacity_Wh;
+    for (let curveIndex = 0; curveIndex < chargeCurveLines.length; curveIndex++) {
+      const { slope_W_per_percent, intercept_W } = chargeCurveLines[curveIndex];
+      const socCoefficient = -slope_W_per_percent * socWhFactor * dcToAc;
+      const predictedStartSocTerm = t === 0
+        ? ''
+        : ` ${socCoefficient >= 0 ? '+' : '-'} ${toNum(Math.abs(socCoefficient))} ${soc(t - 1)}`;
+      const rhs = (intercept_W + (t === 0 ? slope_W_per_percent * initialSoc_percent : 0)) * dcToAc;
+      lines.push(` c_charge_soc_cap_${t}_${curveIndex}: ${batteryCharge}${predictedStartSocTerm} <= ${toNum(rhs)}`);
+    }
     const batEvTerm = evActive ? ` + ${batteryToEv(t)}` : '';
     lines.push(` c_discharge_cap_${t}: ${batteryToLoad(t)} + ${batteryToGrid(t)}${batEvTerm} <= ${maxDischargePower_W}`);
     // Grid import/export limits
@@ -368,6 +401,13 @@ export function buildLP({
       if (!evAvailable[t]) lines.push(` c_ev_off_${t}: ${evOn(t)} = 0`);
     }
 
+    // A re-solve must inherit the physical charging state. Otherwise the solver
+    // can choose off in slot 0 and the live controller may stop a session that
+    // has not yet met its configured minimum duration.
+    if (ev?.alreadyChargingAtStart && (ev?.initialChargeRemainingSlots ?? 0) > 0 && evAvailable[0]) {
+      lines.push(` c_ev_already_charging_0: ${evOn(0)} = 1`);
+    }
+
     // SoC evolution. Slot 0 anchors to the initial SoC; a window start with a reset re-anchors
     // the chain (a known arrival SoC). A window start with a drop continues the chain minus a
     // fixed trip usage: the pre-departure SoC (a solver variable) carries through the trip, so
@@ -389,6 +429,57 @@ export function buildLP({
     // SoC deadlines layered onto the plan.
     for (const tg of evTargets) {
       lines.push(` c_ev_target_${tg.slot}: ${evSocVar(tg.slot)} >= ${toNum(tg.soc_Wh)}`);
+    }
+
+    // Keep each EV charging session on for the configured minimum number of consecutive slots.
+    // Availability ending (departure or horizon) naturally truncates the requirement. A shorter
+    // final block is also allowed when it reaches an explicit SoC target during that block.
+    if (evMinBlockSlots > 1) {
+      const targetBySlot = new Map(evTargets.map((target) => [target.slot, target.soc_Wh]));
+      for (const w of evWindows) {
+        for (let t = w.startSlot; t < w.endSlot; t++) {
+          // Slot 0 can be the continuation of an already-running session. Use
+          // its remaining duration instead of restarting the full timer every
+          // time the plan is recomputed.
+          const blockSlots = t === 0 && ev?.alreadyChargingAtStart
+            ? Math.max(1, ev?.initialChargeRemainingSlots ?? 0)
+            : evMinBlockSlots;
+          const slotsInWindow = Math.min(blockSlots, w.endSlot - t);
+          if (slotsInWindow <= 1) continue; // window ends before the minimum block can be completed
+          const possible: Array<{ q: number; name: string }> = [];
+          const lastShortTarget = Math.min(w.endSlot - 1, t + evMinBlockSlots - 2);
+          for (let q = t; q <= lastShortTarget; q++) {
+            const targetWh = targetBySlot.get(q);
+            if (targetWh == null) continue;
+            const name = `ev_short_${t}_${q}`;
+            possible.push({ q, name });
+            // A selected waiver must belong to a real start, meet its target by q, and deliver
+            // charging energy in this session. This lets a final target-reaching block be shorter.
+            const previousOn = t > 0 ? ` + ${evOn(t - 1)}` : '';
+            lines.push(` c_ev_short_start_${t}_${q}: ${name} - ${evOn(t)}${previousOn} <= 0`);
+            lines.push(` c_ev_short_target_${t}_${q}: ${evSocVar(q)} - ${toNum(evCapacityWh)} ${name} >= ${toNum(targetWh - evCapacityWh)}`);
+            const chargeTerms: string[] = [];
+            for (let slot = t; slot <= q; slot++) {
+              chargeTerms.push(` ${toNum(evChargeWhPerW)} ${gridToEv(slot)}`);
+              chargeTerms.push(` ${toNum(evChargeWhPerW)} ${pvToEv(slot)}`);
+              chargeTerms.push(` ${toNum(evChargeWhPerW)} ${batteryToEv(slot)}`);
+            }
+            lines.push(` c_ev_short_energy_${t}_${q}:${chargeTerms.join(' +')} - ${name} >= 0`);
+          }
+          if (possible.length > 1) {
+            const previousOn = t > 0 ? ` + ${evOn(t - 1)}` : '';
+            lines.push(` c_ev_short_one_${t}: ${possible.map((x) => x.name).join(' + ')} - ${evOn(t)}${previousOn} <= 0`);
+          }
+
+          // start(t) = ev_on(t) - ev_on(t-1). Keep it on through the required
+          // slots unless an eligible target has been reached in an earlier slot.
+          for (let j = 1; j < slotsInWindow; j++) {
+            const waived = possible.filter((x) => x.q < t + j).map((x) => ` - ${x.name}`).join('');
+            const previousOn = t > 0 ? ` + ${evOn(t - 1)}` : '';
+            lines.push(` c_ev_min_block_${t}_${j}: ${evOn(t + j)} - ${evOn(t)}${previousOn}${waived} >= 0`);
+          }
+        }
+      }
     }
 
     // Cardinality lower bounds: tighten the LP relaxation by telling the solver the minimum
@@ -488,6 +579,16 @@ export function buildLP({
         lines.push(` ${evOn(t)}`);
       }
       for (const t of evTopoffEligible) lines.push(` ${evTopoff(t)}`);
+      if (evMinBlockSlots > 1) {
+        for (const w of evWindows) {
+          for (let t = w.startSlot; t < w.endSlot; t++) {
+            if (Math.min(evMinBlockSlots, w.endSlot - t) <= 1) continue;
+            for (let q = t; q <= Math.min(w.endSlot - 1, t + evMinBlockSlots - 2); q++) {
+              if (evTargets.some((target) => target.slot === q)) lines.push(` ev_short_${t}_${q}`);
+            }
+          }
+        }
+      }
     }
     lines.push("");
   }

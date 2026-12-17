@@ -13,17 +13,20 @@ const NUMERIC_FIELDS: (keyof Settings)[] = [
   'stepSize_m', 'batteryCapacity_Wh', 'minSoc_percent', 'maxSoc_percent',
   'maxChargePower_W', 'maxDischargePower_W',
   'maxGridImport_W', 'maxGridExport_W', 'chargeEfficiency_percent',
+  'gridImportCorrectionFactor', 'gridExportCorrectionFactor',
   'dischargeEfficiency_percent', 'batteryCost_cent_per_kWh', 'idleDrain_W',
   'terminalSocCustomPrice_cents_per_kWh', 'rebalanceHoldHours',
   'evMinChargeCurrent_A', 'evMaxChargeCurrent_A', 'evBatteryCapacity_kWh',
+  'evMinChargeBlock_minutes',
   'evChargeEfficiency_percent', 'evMaxSoc_percent', 'evSocValue_cents_per_kWh',
   'evTripSocBuffer_percent',
   'evRangeGaugeMax_km',
   'evChargingPowerDeltaThreshold_W',
+  'evChargingPowerMinPhaseIncrease_percent',
   'evObservedChargingCurrent_A',
   'evPreheatLeadMinutes',
   'extendedHorizonDays', 'energyTax_eur_per_kWh', 'buyCost_eur_per_kWh',
-  'sellCost_eur_per_kWh', 'vat_percent',
+  'sellCost_eur_per_kWh', 'vat_percent', 'dailyGridCharges_eur_per_day',
   'greenExportMargin_percent',
   'solverMaxThreads', 'solverTimeLimit_s',
 ];
@@ -31,6 +34,7 @@ const NUMERIC_FIELDS: (keyof Settings)[] = [
 // Strictly positive: zero step size, capacities, hold hours, or charge currents are unusable.
 const POSITIVE_FIELDS: (keyof Settings)[] = [
   'stepSize_m', 'batteryCapacity_Wh', 'rebalanceHoldHours',
+  'gridImportCorrectionFactor', 'gridExportCorrectionFactor',
   'evMinChargeCurrent_A', 'evMaxChargeCurrent_A', 'evBatteryCapacity_kWh',
   'evObservedChargingCurrent_A',
   'evRangeGaugeMax_km',
@@ -44,6 +48,8 @@ const NON_NEGATIVE_FIELDS: (keyof Settings)[] = [
   'greenExportMargin_percent',
   'evPreheatLeadMinutes',
   'evChargingPowerDeltaThreshold_W',
+  'evChargingPowerMinPhaseIncrease_percent',
+  'dailyGridCharges_eur_per_day',
 ];
 
 // Efficiencies divide LP cost coefficients: zero would produce infinite costs.
@@ -52,12 +58,12 @@ const EFFICIENCY_FIELDS: (keyof Settings)[] = [
 ];
 
 const BOOLEAN_FIELDS: (keyof Settings)[] = [
-  'blockFeedInOnNegativePrices', 'rebalanceEnabled', 'evEnabled', 'netMetering', 'pushToVictronEnabled', 'updateDataBeforeRun', 'tableShowKwh', 'tableShowDess', 'solverMultiThreadingEnabled',
+  'blockFeedInOnNegativePrices', 'monthlyBatteryCalibrationEnabled', 'rebalanceEnabled', 'evEnabled', 'netMetering', 'showPricesInclVat', 'includeEnergyTaxInDayTotals', 'includeGridCharges', 'pushToVictronEnabled', 'updateDataBeforeRun', 'tableShowKwh', 'tableShowDess', 'solverMultiThreadingEnabled',
 ];
 
 const STRING_FIELDS: (keyof Settings)[] = [
   'haUrl', 'haToken', 'evSocSensor', 'evPlugSensor', 'evCarLockedEntity', 'evChargeSwitch', 'evAcOutPowerL1Sensor', 'evAcOutPowerL2Sensor',
-  'evVolkswagenChargingStatusSensor', 'evRangeSensor', 'evClimateEntity', 'evOutsideTemperatureSensor', 'evWindowHeatingEntity', 'evPicture',
+  'evVolkswagenChargingStatusSensor', 'evGridLostAlarmSensor', 'evRangeSensor', 'evChargingPowerSensor', 'evGxPowerSensor', 'evTotalChargedSensor', 'evLastChargeSensor', 'evClimateEntity', 'evOutsideTemperatureSensor', 'evRangeTemperatureSensor1', 'evRangeTemperatureSensor2', 'evWindowHeatingEntity', 'evPicture',
 ];
 
 const TERMINAL_SOC_VALUATIONS: readonly TerminalSocValuation[] = ['zero', 'min', 'avg', 'max', 'custom'];
@@ -83,12 +89,19 @@ function validateSettings(s: Settings): Settings {
     ev12vCurrentSensor?: string;
     ev12vSocSensor?: string;
     ev12vVoltageSensor?: string;
+    evGridVoltageL1Sensor?: string;
+    evGridVoltageL2Sensor?: string;
+    evGridVoltageL3Sensor?: string;
   };
   delete removedEvSensors.evSocBmsSensor;
   delete removedEvSensors.ev12vCurrentSensor;
   delete removedEvSensors.ev12vSocSensor;
   delete removedEvSensors.ev12vVoltageSensor;
+  delete removedEvSensors.evGridVoltageL1Sensor;
+  delete removedEvSensors.evGridVoltageL2Sensor;
+  delete removedEvSensors.evGridVoltageL3Sensor;
   // Drop removed settings on both load and save, including stale client payloads.
+  delete (s as Settings & { monthlyGridCharges_eur_per_month?: number }).monthlyGridCharges_eur_per_month;
   delete (s as Settings & { winterBuyPricePercentile_percent?: number }).winterBuyPricePercentile_percent;
   const removedGreenSettings = s as Settings & {
     maximumBuyPrice_eur_per_kWh?: number;
@@ -159,11 +172,20 @@ function validateSettings(s: Settings): Settings {
   if (s.evChargingPowerDeltaThreshold_W < 500) {
     throw new SettingsValidationError('Invalid setting: evChargingPowerDeltaThreshold_W must be at least 500 W');
   }
+  if (s.evChargingPowerMinPhaseIncrease_percent > 50) {
+    throw new SettingsValidationError('Invalid setting: evChargingPowerMinPhaseIncrease_percent must be between 0 and 50');
+  }
   if (s.evObservedChargingCurrent_A > 32) {
     throw new SettingsValidationError('Invalid setting: evObservedChargingCurrent_A must be <= 32 A');
   }
   if (s.evVolkswagenChargingStatusSensor && !/^(sensor|binary_sensor)\.[a-z0-9_]+$/.test(s.evVolkswagenChargingStatusSensor)) {
     throw new SettingsValidationError('Invalid setting: evVolkswagenChargingStatusSensor must be a Home Assistant sensor or binary sensor entity ID');
+  }
+  if (s.evGridLostAlarmSensor && !/^sensor\.[a-z0-9_]+$/.test(s.evGridLostAlarmSensor)) {
+    throw new SettingsValidationError('Invalid setting: evGridLostAlarmSensor must be a Home Assistant sensor entity ID (sensor.*)');
+  }
+  if (s.evGridOutageBehavior !== 'stop' && s.evGridOutageBehavior !== 'continue') {
+    throw new SettingsValidationError('Invalid setting: evGridOutageBehavior must be stop or continue');
   }
   if (s.evClimateEntity && !/^switch\.[a-z0-9_]+$/.test(s.evClimateEntity)) {
     throw new SettingsValidationError('Invalid setting: evClimateEntity must be a Home Assistant switch entity ID (switch.*)');
@@ -176,6 +198,11 @@ function validateSettings(s: Settings): Settings {
   }
   if (s.evRangeGaugeMax_km > 1500) {
     throw new SettingsValidationError('Invalid setting: evRangeGaugeMax_km must be <= 1500');
+  }
+  for (const [field, value] of [['evChargingPowerSensor', s.evChargingPowerSensor], ['evGxPowerSensor', s.evGxPowerSensor], ['evTotalChargedSensor', s.evTotalChargedSensor], ['evLastChargeSensor', s.evLastChargeSensor]] as const) {
+    if (value && !/^sensor\.[a-z0-9_]+$/.test(value)) {
+      throw new SettingsValidationError(`Invalid setting: ${field} must be a Home Assistant sensor entity ID (sensor.*)`);
+    }
   }
 
   if (s.chartViewRange !== null && !['standard', 'full'].includes(s.chartViewRange)) {
@@ -247,10 +274,15 @@ function validateSettings(s: Settings): Settings {
 
   // Whole days only; 6 extra days is the practical limit of the price forecast feed.
   s.extendedHorizonDays = Math.max(0, Math.min(6, Math.round(s.extendedHorizonDays)));
+
+  if (![0, 30, 60].includes(s.evMinChargeBlock_minutes)) {
+    throw new SettingsValidationError('Invalid setting: evMinChargeBlock_minutes must be 0, 30, or 60');
+  }
   s.energyTax_eur_per_kWh = Math.round(s.energyTax_eur_per_kWh * 100000) / 100000;
   s.buyCost_eur_per_kWh = Math.round(s.buyCost_eur_per_kWh * 100000) / 100000;
   s.sellCost_eur_per_kWh = Math.round(s.sellCost_eur_per_kWh * 100000) / 100000;
   s.vat_percent = Math.round(s.vat_percent * 100) / 100;
+  s.dailyGridCharges_eur_per_day = Math.round(s.dailyGridCharges_eur_per_day * 10000) / 10000;
 
   if (typeof s.priceForecastUrl !== 'string') {
     s.priceForecastUrl = '';
@@ -335,6 +367,9 @@ function solverSettingsJson(settings: Settings): string {
   const {
     tableShowKwh, tableShowDess, chartViewRange, chartFlowsResolution, chartShowNetRevenue,
     pushToVictronEnabled, liveBlockGuardMode, solverBenchmarkStrategy,
+    includeEnergyTaxInDayTotals,
+    dailyGridCharges_eur_per_day, includeGridCharges,
+    gridImportCorrectionFactor, gridExportCorrectionFactor,
     ...inputs
   } = settings;
   return JSON.stringify(inputs);

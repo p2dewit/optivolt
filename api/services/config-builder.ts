@@ -3,6 +3,7 @@ import { extractWindow, extendSeriesWithForecast, getForecastTimeRange, getQuart
 import { buildEvConfig } from './ev-config-builder.ts';
 import { expandEvRecurringTargets } from './ev-recurring-targets.ts';
 import { buildGreenExportPriceFloors } from './green-strategy.ts';
+import { BATTERY_CHARGE_POWER_SOC_CURVE } from '../../lib/battery-charge-curve.ts';
 import { getEffectiveHorizonDays, getWinterHorizonEndMs, WINTER_TRAILING_TOLERANCE_MS } from './winter-strategy.ts';
 import type { SolverConfig, TimeSeries } from '../../lib/types.ts';
 import type { Settings, Data } from '../types.ts';
@@ -36,9 +37,9 @@ export function buildSolverConfigFromSettings(
   settings: Settings,
   data: Data,
   nowMs = getQuarterStart(new Date(), settings.stepSize_m),
-  evState?: { pluggedIn: boolean; soc_percent: number },
+  evState?: { pluggedIn: boolean; soc_percent: number; charging?: boolean; chargingSessionStartedAtMs?: number | null },
 ): { cfg: SolverConfig; pricesKnownUntilMs?: number } {
-  if (settings.dataSources.prices === 'api' && (!data.importPriceBase || !data.exportPriceBase)) {
+  if (settings.dataSources?.prices === 'api' && (!data.importPriceBase || !data.exportPriceBase)) {
     throw new HttpError(422, 'Waiting for Home Assistant/API buy and sell prices; the published EPEX fallback could not provide price data.');
   }
 
@@ -175,6 +176,10 @@ export function buildSolverConfigFromSettings(
       profitMargin_percent: settings.greenExportMargin_percent,
     })
     : undefined;
+  const automaticCalibration = settings.monthlyBatteryCalibrationEnabled
+    && settings.rebalanceEnabled
+    && data.rebalanceState?.automatic === true;
+  const planningMaxSoc_percent = automaticCalibration ? 100 : settings.maxSoc_percent;
   const base: SolverConfig = {
     load_W,
     pv_W:        pvWindow_W,
@@ -184,8 +189,9 @@ export function buildSolverConfigFromSettings(
     stepSize_m:                           settings.stepSize_m,
     batteryCapacity_Wh:                   settings.batteryCapacity_Wh,
     minSoc_percent:                       settings.minSoc_percent,
-    maxSoc_percent:                       settings.maxSoc_percent,
+    maxSoc_percent:                       planningMaxSoc_percent,
     maxChargePower_W:                     settings.maxChargePower_W,
+    chargePowerSocCurve_dcW:               BATTERY_CHARGE_POWER_SOC_CURVE,
     maxDischargePower_W:                  settings.maxDischargePower_W,
     maxGridImport_W:                      settings.maxGridImport_W,
     maxGridExport_W:                      settings.maxGridExport_W,
@@ -203,7 +209,7 @@ export function buildSolverConfigFromSettings(
     evSocValue_cents_per_kWh:             settings.evSocValue_cents_per_kWh,
     // Clamp to maxSoc: a battery fuller than the configured ceiling (e.g. after lowering
     // maxSoc) would otherwise force an infeasible one-slot discharge in the LP.
-    initialSoc_percent:                   Math.min(data.soc.value, settings.maxSoc_percent),
+    initialSoc_percent:                   Math.min(data.soc.value, planningMaxSoc_percent),
   };
 
   if (settings.rebalanceEnabled) {
@@ -217,10 +223,15 @@ export function buildSolverConfigFromSettings(
     const remainingSlots = startMs_ != null
       ? Math.max(0, holdSlots - slotsElapsed)
       : holdSlots;
+    const deadlineMs = automaticCalibration ? data.rebalanceState?.deadlineMs : null;
+    const maxStartSlot = deadlineMs != null && startMs_ == null
+      ? Math.max(0, Math.floor((deadlineMs - nowMs) / (settings.stepSize_m * 60_000)) - holdSlots)
+      : undefined;
     base.rebalance = {
       holdSlots,
       remainingSlots,
-      targetSoc_percent: settings.maxSoc_percent,
+      targetSoc_percent: automaticCalibration ? 100 : settings.maxSoc_percent,
+      ...(maxStartSlot != null ? { maxStartSlot } : {}),
     };
     // The window may start anywhere in the horizon: on an extended horizon the
     // solver deliberately defers the hold to a cheaper later day when that

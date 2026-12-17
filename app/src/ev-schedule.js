@@ -142,7 +142,9 @@ export function createEvScheduleController({ els, getPlanRows = () => [], onChan
     const list = els.evRecurringTargetsList;
     if (!list) return;
     const daysOrder = [1, 2, 3, 4, 5, 6, 0];
-    const targets = [...recurringTargets].sort((a, b) => a.time.localeCompare(b.time));
+    const firstWeekdayOrder = (target) => daysOrder.findIndex(day => target.weekdays.includes(day));
+    const targets = [...recurringTargets].sort((a, b) =>
+      firstWeekdayOrder(a) - firstWeekdayOrder(b) || a.time.localeCompare(b.time));
     list.innerHTML = targets.length ? targets.map(target => {
       const days = daysOrder.filter(day => target.weekdays.includes(day)).map(day => WEEKDAYS[day]).join(", ");
       return `<li data-recurring-id="${escapeHtml(target.id)}" class="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 dark:border-white/10 dark:bg-slate-800/50">

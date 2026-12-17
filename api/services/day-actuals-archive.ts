@@ -22,17 +22,17 @@ function pricedMinutes(
   return Math.max(0, (Number(row.gridObservedMinutes) || 0) - (Number(row[missingKey]) || 0));
 }
 
-async function readDay(dateKey: string): Promise<DayActuals | null> {
+async function readDay(dateKey: string): Promise<(DayActuals & { priceDisplayVersion?: number }) | null> {
   try {
-    return await readJson<DayActuals>(archivePath(dateKey));
+    return await readJson<DayActuals & { priceDisplayVersion?: number }>(archivePath(dateKey));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw error;
   }
 }
 
-function mergeDay(previous: DayActuals | undefined, incoming: DayActuals): DayActuals {
-  if (!previous) return incoming;
+function mergeDay(previous: (DayActuals & { priceDisplayVersion?: number }) | undefined, incoming: DayActuals & { priceDisplayVersion?: number }, settings?: Awaited<ReturnType<typeof loadSettings>>): DayActuals & { priceDisplayVersion: number } {
+  if (!previous) return { ...incoming, priceDisplayVersion: 2 };
   const oldRows = new Map(previous.rows.map(row => [row.timestampMs, row]));
   const rows = incoming.rows.map(row => {
     const old = oldRows.get(row.timestampMs);
@@ -90,6 +90,15 @@ function mergeDay(previous: DayActuals | undefined, incoming: DayActuals): DayAc
       merged.pvObservedMinutes = old.pvObservedMinutes;
       merged.missing = old.missing;
     }
+    // Older archives stored tooltip prices after the day-total tax switch had
+    // removed energy tax. Restore the display-price component once when a
+    // refreshed row has no replacement price. Monetary totals remain archived
+    // as originally calculated.
+    if (previous.priceDisplayVersion !== 2 && settings && !settings.includeEnergyTaxInDayTotals) {
+      const taxCentsIncludingVat = settings.energyTax_eur_per_kWh * 100 * (1 + settings.vat_percent / 100);
+      if (row.ic === null && Number.isFinite(Number(old.ic))) merged.ic = Number(old.ic) + taxCentsIncludingVat;
+      if (row.ec === null && settings.netMetering && Number.isFinite(Number(old.ec))) merged.ec = Number(old.ec) + taxCentsIncludingVat;
+    }
     return merged;
   });
   const quality = { ...incoming.quality };
@@ -115,16 +124,61 @@ function mergeDay(previous: DayActuals | undefined, incoming: DayActuals): DayAc
   const revenue = quality.gridObservedMs > 0
     && (quality.missingExportPriceMs === 0 || quality.pricedExportMs > 0) ? totals.revenue_cents : null;
   const batteryCosts = quality.batteryObservedMs > 0 ? totals.batteryCosts_cents : null;
-  return { ...incoming, rows, quality, totals: {
+  return { ...incoming, priceDisplayVersion: 2, rows, quality, totals: {
     costs_cents: costs, revenue_cents: revenue, batteryCosts_cents: batteryCosts,
     result_cents: costs === null || revenue === null || batteryCosts === null ? null : revenue - costs - batteryCosts,
   } };
 }
 
+/** Apply meter corrections to a response copy while keeping the archived day raw. */
+function correctDayActualsForDisplay(payload: DayActuals, importFactor: number, exportFactor: number): DayActuals {
+  let cumulativeNetCents = 0;
+  const importFlowKeys = ['imp', 'g2l', 'g2b', 'g2ev'] as const;
+  const exportFlowKeys = ['exp', 'pv2g', 'b2g'] as const;
+  const rows = payload.rows.map(row => {
+    const displayed = { ...row };
+    for (const key of importFlowKeys) {
+      const value = row[key];
+      if (typeof value === 'number' && Number.isFinite(value)) displayed[key] = value * importFactor;
+    }
+    for (const key of exportFlowKeys) {
+      const value = row[key];
+      if (typeof value === 'number' && Number.isFinite(value)) displayed[key] = value * exportFactor;
+    }
+    if (typeof row.importCost_cents === 'number' && Number.isFinite(row.importCost_cents)) {
+      displayed.importCost_cents = row.importCost_cents * importFactor;
+    }
+    if (typeof row.exportCost_cents === 'number' && Number.isFinite(row.exportCost_cents)) {
+      displayed.exportCost_cents = row.exportCost_cents * exportFactor;
+    }
+    cumulativeNetCents += (Number(displayed.exportCost_cents) || 0)
+      - (Number(displayed.importCost_cents) || 0)
+      - (Number(displayed.batteryWearCost_cents) || 0);
+    displayed.cumulativeNetCents = cumulativeNetCents;
+    return displayed;
+  });
+  const costs = payload.totals.costs_cents === null ? null : payload.totals.costs_cents * importFactor;
+  const revenue = payload.totals.revenue_cents === null ? null : payload.totals.revenue_cents * exportFactor;
+  const batteryCosts = payload.totals.batteryCosts_cents;
+  return {
+    ...payload,
+    rows,
+    totals: {
+      costs_cents: costs,
+      revenue_cents: revenue,
+      batteryCosts_cents: batteryCosts,
+      result_cents: costs === null || revenue === null || batteryCosts === null
+        ? null
+        : revenue - costs - batteryCosts,
+    },
+  };
+}
+
 export async function storeDayActuals(payload: DayActuals): Promise<DayActuals> {
   const operation = queue.then(async () => {
     const previous = await readDay(payload.dateKey);
-    const merged = mergeDay(previous ?? undefined, payload);
+    const settings = previous && previous.priceDisplayVersion !== 2 ? await loadSettings() : undefined;
+    const merged = mergeDay(previous ?? undefined, payload, settings);
     if (merged.rows.some(row => (Number(row.gridObservedMinutes) || 0) > 0 || (Number(row.batteryObservedMinutes) || 0) > 0 || (Number(row.observedMinutes) || 0) > 0)) {
       await writeJson(archivePath(payload.dateKey), merged);
     }
@@ -152,16 +206,21 @@ export async function readArchivedDayActuals(dateKey: string): Promise<DayActual
 export async function fetchAndStoreDayActuals(now = new Date(), dateKey?: string): Promise<DayActuals> {
   const fetched = await getDayActuals(now, dateKey);
   if (fetched.isFuture) return fetched;
+  const settings = await loadSettings();
   const currentDateKey = new Intl.DateTimeFormat('en-CA', {
     timeZone: fetched.timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
   }).format(now);
   if (fetched.dateKey === currentDateKey) {
-    const settings = await loadSettings();
     const activeQuarterMs = Math.floor(now.getTime() / (15 * 60_000)) * (15 * 60_000);
     const activeRow = fetched.rows.find(row => row.timestampMs === activeQuarterMs);
     if (activeRow) activeRow.strategy = settings.strategy;
   }
-  return storeDayActuals(fetched);
+  const storedRaw = await storeDayActuals(fetched);
+  return correctDayActualsForDisplay(
+    storedRaw,
+    settings.gridImportCorrectionFactor,
+    settings.gridExportCorrectionFactor,
+  );
 }
 
 /** Bootstrap the current day and recent HA-retained history, then keep today's archive current. */

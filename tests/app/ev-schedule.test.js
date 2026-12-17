@@ -5,12 +5,14 @@ import {
   createEvScheduleEntry,
   deleteEvTripPreset,
   fetchEvScheduleEntries,
+  fetchEvRecurringTargets,
   fetchEvTripPresets,
   saveEvTripPreset,
 } from '../../app/src/api/api.js';
 
 vi.mock('../../app/src/api/api.js', () => ({
   fetchEvScheduleEntries: vi.fn(async () => ({ entries: [] })),
+  fetchEvRecurringTargets: vi.fn(async () => ({ targets: [] })),
   createEvScheduleEntry: vi.fn(async () => ({ entries: [] })),
   updateEvScheduleEntry: vi.fn(async () => ({ entries: [] })),
   deleteEvScheduleEntry: vi.fn(async () => ({ entries: [] })),
@@ -23,6 +25,7 @@ function setup() {
   const els = {
     evTripSocBuffer: Object.assign(document.createElement('input'), { type: 'number', value: '20' }),
     evScheduleEntriesList: document.createElement('ul'),
+    evRecurringTargetsList: document.createElement('ul'),
     evEntrySoc: document.createElement('input'),
     evEntryTripHint: Object.assign(document.createElement('p'), { className: 'hidden' }),
     evEntryTime: document.createElement('input'),
@@ -71,6 +74,25 @@ describe('ev schedule — derived targets follow the global trip buffer', () => 
     els.evTripSocBuffer.value = '30';
     els.evTripSocBuffer.dispatchEvent(new Event('input'));
     expect(els.evEntryTripHint.textContent).toContain('≥ 55%');
+  });
+});
+
+describe('ev schedule — weekly ready-by target ordering', () => {
+  it('sorts by weekday with Monday first, then by ready-by time', async () => {
+    const { controller, els } = setup();
+    fetchEvRecurringTargets.mockResolvedValueOnce({ targets: [
+      { id: 'sun', weekdays: [0], time: '06:00', soc_percent: 70, preheat: false },
+      { id: 'wed', weekdays: [3], time: '23:00', soc_percent: 70, preheat: false },
+      { id: 'mon-late', weekdays: [1], time: '10:00', soc_percent: 70, preheat: false },
+      { id: 'mon-early', weekdays: [1], time: '07:00', soc_percent: 70, preheat: false },
+      { id: 'tue', weekdays: [2], time: '06:00', soc_percent: 70, preheat: false },
+    ] });
+
+    await controller.loadEntries();
+
+    const ids = [...els.evRecurringTargetsList.querySelectorAll('li[data-recurring-id]')]
+      .map(item => item.dataset.recurringId);
+    expect(ids).toEqual(['mon-early', 'mon-late', 'tue', 'wed', 'sun']);
   });
 });
 

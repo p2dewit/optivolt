@@ -35,10 +35,12 @@
 <body
   class="min-h-full w-full text-ink dark:text-slate-100">
   <!-- Header -->
-  <header class="border-b border-white/60 dark:border-white/5 bg-white/70 dark:bg-slate-900/60 backdrop-blur">
+  <header id="app-header" class="border-b border-white/60 dark:border-white/5 bg-white/70 dark:bg-slate-900/60 backdrop-blur">
     <div class="relative mx-auto w-full max-w-7xl px-4 py-2 sm:py-3 flex items-center justify-between">
-      <h1 class="text-2xl font-bold tracking-tight shrink-0">Optivolt <span
-          class="text-xl font-normal text-slate-400 dark:text-slate-500">DESS</span> <span id="app-version" class="text-xs font-normal text-slate-400 dark:text-slate-500" style="position: relative; top: -0.5em;" aria-label="Version 3.0.1">3.0.1</span></h1>
+      <h1 class="flex items-center text-2xl font-bold tracking-tight shrink-0">
+        <img src="./brand/optivolt-mark.png" alt="" width="34" height="34" class="h-[34px] w-[34px] shrink-0 object-contain" />
+        <span>Optivolt <span id="app-version" class="text-xs font-normal text-slate-400 dark:text-slate-500" style="position: relative; top: -0.5em;" aria-label="Version 3.2">3.2</span></span>
+      </h1>
       <div class="flex items-center gap-2">
         <nav role="tablist" class="sm:absolute sm:left-1/2 sm:-translate-x-1/2">
           <div class="flex rounded-full bg-slate-100 p-0.5 dark:bg-slate-800">
@@ -135,7 +137,7 @@
           <h3 class="sidebar-label">DAY ACTUALS</h3>
           <div class="power-flows-controls flex items-center gap-3">
             <div class="inline-flex rounded-full bg-slate-100 p-0.5 dark:bg-slate-800" role="group" aria-label="Actual revenue chart option">
-              <button id="show-actual-revenue" type="button" aria-pressed="false" title="Plot today’s cumulative realized result">Revenue</button>
+              <button id="show-actual-revenue" type="button" aria-pressed="false" title="Plot the selected day’s cumulative actual or planned result">Revenue</button>
             </div>
             <div id="day-actuals-view-toggles" class="flex items-center gap-2"></div>
           </div>
@@ -152,7 +154,7 @@
         <div class="h-80 w-full chart-wrap" data-chart-empty="No realized GX data is available for today">
           <canvas id="actual-flows" class="h-full w-full"></canvas>
         </div>
-        <div class="daily-energy-summary grid grid-cols-2 gap-2 mt-3 mb-3" title="Totals follow the displayed flows: actual plus planned remainder for today, actual for past days, planned for tomorrow.">
+        <div class="daily-energy-summary grid grid-cols-2 gap-2 mt-3 mb-3" title="Totals follow the displayed flows: actual plus planned remainder for today, actual for past days, planned for future days.">
           <div class="total-plan-cost-tile">
             <div class="stat-label mb-2">GRID IMPORT</div>
             <div class="daily-energy-value-row"><span>Actual</span><strong id="day-grid-import-actual-kwh">—</strong></div>
@@ -324,6 +326,10 @@
             <div id="rebalance-status-row" class="summary-row border-t border-slate-100 dark:border-white/5 hidden">
               <span class="stat-label">Rebalancing</span>
               <span id="rebalance-status" class="text-sm font-medium"></span>
+            </div>
+            <div id="monthly-calibration-plan-row" class="summary-row border-t border-slate-100 dark:border-white/5 hidden">
+              <span class="stat-label">Battery calibration</span>
+              <span id="monthly-calibration-plan-status" class="text-right text-sm font-medium" aria-live="polite"></span>
             </div>
             <div class="summary-block border-t border-slate-100 dark:border-white/5">
               <div class="flex items-baseline justify-between gap-3 mb-1">
@@ -877,6 +883,18 @@
             <label class="text-sm">Max grid export (W)
               <input id="gexp" type="number" class="form-input" data-settings-input />
             </label>
+            <div class="col-span-2 mt-2 border-t border-slate-200 pt-3 dark:border-white/10">
+              <h3 class="text-sm font-semibold text-slate-700 dark:text-slate-200">Gridmeter corrections</h3>
+            </div>
+            <label class="text-sm">Correction import
+              <input id="grid-import-correction" type="number" min="0.0001" step="0.0001" class="form-input" data-settings-input data-no-autosolve />
+            </label>
+            <label class="text-sm">Correction export
+              <input id="grid-export-correction" type="number" min="0.0001" step="0.0001" class="form-input" data-settings-input data-no-autosolve />
+            </label>
+            <p class="col-span-2 -mt-2 text-xs text-slate-500 dark:text-slate-400">
+              Multipliers for measured grid power in Day Actuals. A value of 1.0000 leaves the measurement unchanged.
+            </p>
             <label class="text-sm">Charge efficiency (%)
               <input id="etaC" type="number" class="form-input" data-settings-input />
             </label>
@@ -892,6 +910,15 @@
             <label class="text-sm">Rebalance hold (h)
               <input id="rebalance-hold-hours" type="number" min="0.25" step="0.25" class="form-input" data-settings-input />
             </label>
+            <label id="monthly-battery-calibration-label" class="toggle col-span-2 mt-2">
+              <input id="monthly-battery-calibration-enabled" type="checkbox" data-settings-input>
+              <span class="toggle-knob"></span>
+              <span class="text-sm">Automatic monthly full-charge calibration</span>
+            </label>
+            <p class="col-span-2 -mt-2 text-xs text-slate-500 dark:text-slate-400">
+              Starts searching 25 days after the last full charge and schedules the lowest-cost 100% charge and hold by day 28. Uses the configured rebalance hold time.
+            </p>
+            <p id="monthly-battery-calibration-status" class="col-span-2 -mt-2 text-xs font-medium text-sky-700 dark:text-sky-300" aria-live="polite" hidden></p>
             <label class="toggle col-span-2 mt-2">
               <input id="block-feedin-negative-prices" type="checkbox" checked data-settings-input>
               <span class="toggle-knob"></span>
@@ -957,10 +984,34 @@
             <label class="text-sm">Sell cost/kWh (excl. VAT)
               <input id="price-sell-cost" type="number" min="0" step="0.00001" value="0.00000" class="form-input" data-settings-input />
             </label>
-            <label class="toggle col-span-2 mt-2">
+            <label class="toggle mt-2">
               <input id="net-metering" type="checkbox" data-settings-input>
               <span class="toggle-knob"></span>
               <span class="text-sm">Net metering (Saldering)</span>
+            </label>
+            <label class="toggle mt-2">
+              <input id="show-prices-incl-vat" type="checkbox" checked data-settings-input data-no-autosolve>
+              <span class="toggle-knob"></span>
+              <span class="text-sm">Show prices incl VAT</span>
+            </label>
+            <label class="text-sm">Daily Grid Charges
+              <span class="mt-1 flex items-center gap-2">
+                <input id="daily-grid-charges" type="number" min="0" step="0.0001" value="1.3037" class="form-input" data-settings-input data-no-autosolve />
+                <span class="shrink-0 text-xs text-slate-500 dark:text-slate-400">€/day</span>
+              </span>
+            </label>
+            <label class="toggle mt-2">
+              <input id="include-grid-charges" type="checkbox" checked data-settings-input data-no-autosolve>
+              <span class="toggle-knob"></span>
+              <span class="text-sm">Include Grid Charges</span>
+            </label>
+            <p class="col-span-2 -mt-2 text-xs text-slate-500 dark:text-slate-400">
+              Enter the daily amount including VAT. When enabled, DAY ACTUALS adds this fixed daily cost. The VAT display setting also converts it to the selected VAT view.
+            </p>
+            <label class="toggle mt-2">
+              <input id="include-energy-tax-in-day-totals" type="checkbox" data-settings-input data-no-autosolve>
+              <span class="toggle-knob"></span>
+              <span class="text-sm">Include energy tax in day totals</span>
             </label>
           </div>
         </section>
@@ -1031,6 +1082,17 @@
                   class="form-input" data-settings-input />
               </label>
             </div>
+            <p class="-mt-2 text-xs text-slate-500 dark:text-slate-400">Current is per phase; OptiVolt models both e-Golf charging phases (2 × 230 V).</p>
+            <label class="block text-sm">Minimum charging block
+              <select id="ev-min-charge-block" class="form-input" data-settings-input>
+                <option value="0">Off</option>
+                <option value="30">30 minutes</option>
+                <option value="60">60 minutes</option>
+              </select>
+              <span class="mt-1 block text-xs text-slate-500 dark:text-slate-400">
+                Keeps each charging session together; a shorter final session is allowed when it reaches a scheduled target.
+              </span>
+            </label>
             <div class="grid grid-cols-2 gap-3">
               <label class="block text-sm">EV battery capacity (kWh)
                 <input id="ev-battery-capacity" type="number" min="1" step="0.1"
@@ -1063,6 +1125,22 @@
                 class="form-input font-mono text-xs" data-no-autosolve data-settings-input />
               <span id="ev-soc-value" class="mt-1 block text-xs text-slate-500 dark:text-slate-400"></span>
             </label>
+            <div class="rounded-lg border border-slate-200 p-3 dark:border-slate-700">
+              <div class="mt-1 grid grid-cols-2 gap-2">
+                <label class="block text-sm" for="ev-manual-soc-percent">Current EV SoC (%)
+                  <input id="ev-manual-soc-percent" type="number" min="0" max="100" step="0.1"
+                    class="form-input" inputmode="decimal" value="76" data-no-autosolve />
+                </label>
+                <label class="block text-sm" for="ev-range-reference-km">Current app range (km)
+                  <input id="ev-range-reference-km" type="number" min="0" max="1000" step="1"
+                    class="form-input" inputmode="numeric" value="160" data-no-autosolve />
+                </label>
+                <button id="ev-manual-soc-apply" type="button" class="col-span-2 rounded-md bg-sky-600 px-3 py-2 text-sm font-semibold text-white hover:bg-sky-700">Apply correction</button>
+              </div>
+              <span id="ev-manual-soc-status" class="mt-1 block text-xs text-slate-500 dark:text-slate-400">
+                Enter the current SoC and (optionally) the range shown by the vehicle app. The range is calibrated against the two outside temperatures below.
+              </span>
+            </div>
             <label class="block text-sm">Plug sensor entity ID
               <input id="ev-plug-sensor" type="text" placeholder="binary_sensor.ev_charger_plug"
                 class="form-input font-mono text-xs" data-no-autosolve data-settings-input />
@@ -1089,10 +1167,25 @@
                 class="form-input font-mono text-xs" data-no-autosolve data-settings-input />
               <span id="ev-ac-out-power-l2-value" class="mt-1 block text-xs text-slate-500 dark:text-slate-400"></span>
             </label>
+            <label class="block text-sm">Grid outage EV charging
+              <select id="ev-grid-outage-behavior" class="form-input" data-no-autosolve data-settings-input>
+                <option value="stop">Stop EV charging</option>
+                <option value="continue">Keep EV charging on</option>
+              </select>
+              <span class="mt-1 block text-xs text-slate-500 dark:text-slate-400">Stop mode blocks planned and manual charging when the configured Victron Grid lost alarm reports an alarm. The alarm must remain active for one minute; normal charging resumes after the sensor reports no alarm for one minute. Unknown or unavailable sensor readings do not count as a grid outage.</span>
+            </label>
+            <label class="block text-sm">Grid lost alarm sensor entity ID
+              <input id="ev-grid-lost-alarm-sensor" type="text" placeholder="sensor.multiplus_grid_lost_alarm" class="form-input font-mono text-xs" data-no-autosolve data-settings-input />
+            </label>
             <label class="block text-sm">EV charging power increase threshold (W)
               <input id="ev-charging-power-delta-threshold" type="number" min="500" max="10000" step="50"
                 class="form-input" data-no-autosolve data-settings-input />
               <span class="mt-1 block text-xs text-slate-500 dark:text-slate-400">Both AC-OUT phases must rise together by this combined amount to confirm charging. A drop to 65% of this threshold confirms charging stopped.</span>
+            </label>
+            <label class="block text-sm">Minimum phase increase (% of threshold)
+              <input id="ev-charging-power-min-phase-increase" type="number" min="0" max="50" step="1"
+                class="form-input" data-no-autosolve data-settings-input />
+              <span class="mt-1 block text-xs text-slate-500 dark:text-slate-400">Each phase must also rise by at least this percentage of the combined threshold (minimum 100 W). Used to confirm both charging start and stop. Default: 20%.</span>
             </label>
             <label class="block text-sm">Actual EV charging current (A)
               <input id="ev-observed-charging-current" type="number" min="1" max="32" step="0.5"
@@ -1121,6 +1214,19 @@
                 class="form-input font-mono text-xs" data-no-autosolve data-settings-input />
               <span id="ev-outside-temperature-value" class="mt-1 block text-xs text-slate-500 dark:text-slate-400"></span>
             </label>
+            <div class="grid grid-cols-2 gap-3">
+              <label class="block text-sm">Range temperature sensor 1
+                <input id="ev-range-temperature-sensor-1" type="text"
+                  class="form-input font-mono text-xs" data-no-autosolve data-settings-input />
+                <span id="ev-range-temperature-value-1" class="mt-1 block text-xs text-slate-500 dark:text-slate-400"></span>
+              </label>
+              <label class="block text-sm">Range temperature sensor 2
+                <input id="ev-range-temperature-sensor-2" type="text"
+                  class="form-input font-mono text-xs" data-no-autosolve data-settings-input />
+                <span id="ev-range-temperature-value-2" class="mt-1 block text-xs text-slate-500 dark:text-slate-400"></span>
+              </label>
+            </div>
+            <span class="-mt-2 block text-xs text-slate-500 dark:text-slate-400">OptiVolt averages these two non-VW outside sensors when saving a manual range reference.</span>
             <label class="block text-sm">Window heating entity ID
               <input id="ev-window-heating-entity" type="text" placeholder="switch.window_heating"
                 class="form-input font-mono text-xs" data-no-autosolve data-settings-input />
@@ -1130,6 +1236,26 @@
               <input id="ev-range-sensor" type="text" placeholder="sensor.ev_range"
                 class="form-input font-mono text-xs" data-no-autosolve data-settings-input />
               <span id="ev-range-value" class="mt-1 block text-xs text-slate-500 dark:text-slate-400"></span>
+            </label>
+            <label class="block text-sm">Charging power sensor entity ID
+              <input id="ev-charging-power-sensor" type="text" placeholder="sensor.egolf_geschat_laadvermogen"
+                class="form-input font-mono text-xs" data-no-autosolve data-settings-input />
+              <span id="ev-charging-power-value" class="mt-1 block text-xs text-slate-500 dark:text-slate-400"></span>
+            </label>
+            <label class="block text-sm">EV GX power sensor entity ID
+              <input id="ev-gx-power-sensor" type="text" placeholder="sensor.evbox_e_golf_power"
+                class="form-input font-mono text-xs" data-no-autosolve data-settings-input />
+              <span class="mt-1 block text-xs text-slate-500 dark:text-slate-400">GX submeter used to show actual EV energy flows in DAY ACTUALS.</span>
+            </label>
+            <label class="block text-sm">Total charged sensor entity ID
+              <input id="ev-total-charged-sensor" type="text" placeholder="sensor.e_golf_geschatte_laadenergie"
+                class="form-input font-mono text-xs" data-no-autosolve data-settings-input />
+              <span id="ev-total-charged-value" class="mt-1 block text-xs text-slate-500 dark:text-slate-400"></span>
+            </label>
+            <label class="block text-sm">Last charge sensor entity ID
+              <input id="ev-last-charge-sensor" type="text" placeholder="sensor.egolf_laatste_laadbeurt"
+                class="form-input font-mono text-xs" data-no-autosolve data-settings-input />
+              <span id="ev-last-charge-value" class="mt-1 block text-xs text-slate-500 dark:text-slate-400"></span>
             </label>
             <label class="block text-sm">Range gauge maximum (km)
               <input id="ev-range-gauge-max" type="number" min="1" max="1500" step="1" value="300"
@@ -1398,6 +1524,28 @@
               <div class="ev-gauge-track" aria-hidden="true"><div id="ev-tab-range-fill" class="ev-gauge-fill ev-gauge-fill-range"></div></div>
               <div class="ev-gauge-scale"><span>0%</span><span>100%</span></div>
             </div>
+            <div id="ev-tab-meter-pair-row" class="hidden grid grid-cols-2 border-b border-slate-100 dark:border-white/5">
+              <div id="ev-tab-charging-power-row" class="hidden border-r border-slate-100 px-3 py-2.5 dark:border-white/5">
+                <div class="stat-label mb-0.5">Charging power</div>
+                <div id="ev-tab-charging-power" class="stat-value">—</div>
+              </div>
+              <div id="ev-tab-last-charge-row" class="hidden px-3 py-2.5">
+                <div class="stat-label mb-0.5">Last charge</div>
+                <div id="ev-tab-last-charge" class="stat-value">—</div>
+                <div id="ev-tab-last-charge-check" class="hidden mt-0.5 text-[10px] text-slate-500 dark:text-slate-400"></div>
+              </div>
+            </div>
+            <div id="ev-tab-total-charged-row" class="px-3 py-2.5 border-b border-slate-100 dark:border-white/5">
+              <div class="grid grid-cols-2 items-center">
+                <div>
+                  <div class="stat-label mb-0.5">Total charged</div>
+                  <div id="ev-tab-total-charged" class="stat-value">—</div>
+                </div>
+                <div class="flex items-center justify-center">
+                  <span id="ev-tab-vehicle-data-freshness" class="inline-block h-3 w-3 shrink-0 rounded-full ring-2 ring-white dark:ring-slate-900" style="display:inline-block;width:12px;height:12px;background-color:#ef4444" role="status" aria-label="eGolf data is stale or unavailable" title="eGolf data is stale or unavailable"></span>
+                </div>
+              </div>
+            </div>
             <div id="ev-tab-charge-event" class="hidden px-3 py-2 text-xs font-medium text-slate-500 dark:text-slate-400"></div>
             <div class="grid grid-cols-2">
               <div id="ev-tab-sensors-col" class="hidden border-r border-slate-100 dark:border-white/5">
@@ -1553,7 +1701,7 @@
   </template>
 
   <!-- App -->
-  <script type="module" src="./main.js?v=20261205-redraw-optimization"></script>
+  <script type="module" src="./main.js?v=20261216-ev-per-phase-v1"></script>
   <script type="module" src="./src/theme.js"></script>
 
 </body>

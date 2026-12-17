@@ -3,9 +3,9 @@
 This directory builds a Linux x86_64 executable that adapts HiGHS to the
 request and response format used by `api/services/solve-worker.ts`.
 
-The build pins upstream HiGHS v1.15.1. The repository's existing `highs`
-WebAssembly dependency is v1.8.0 and does not include parallel MIP tree
-search. The native bridge reads the SOLVER settings sent with each solve:
+The build pins upstream HiGHS v1.16.1. The application's separately bundled
+WebAssembly fallback remains single-threaded. The native bridge reads the
+SOLVER settings sent with each solve:
 multi-threading can be enabled or disabled, and the maximum thread count is
 bounded by the CPUs available to the OptiVolt process. OptiVolt's time and gap
 options and optional sparse warm start are applied as before.

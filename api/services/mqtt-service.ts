@@ -175,11 +175,11 @@ export async function releaseDynamicEssToVrm(): Promise<void> {
   });
 }
 
-export async function setDynamicEssSchedule(rows: PlanRowWithDess[], slotCount: number, stepSeconds?: number): Promise<{ serial: string; slotsWritten: number }> {
+export async function setDynamicEssSchedule(rows: PlanRowWithDess[], slotCount: number, stepSeconds?: number, initialSocPercent?: number): Promise<{ serial: string; slotsWritten: number }> {
   return queueWrite(async () => {
     if (!(await loadSettings()).pushToVictronEnabled) throw new Error('Schedule not sent: Push to Victron is disabled');
     try {
-      return await writeSchedule(rows, slotCount, stepSeconds);
+      return await writeSchedule(rows, slotCount, stepSeconds, initialSocPercent);
     } catch (error) {
       console.error('[victron-schedule] push failed', {
         timestamp: new Date().toISOString(),
@@ -268,7 +268,7 @@ export function isDynamicEssScheduleValid(
   }
 }
 
-async function writeSchedule(rows: PlanRowWithDess[], slotCount: number, stepSeconds?: number): Promise<{ serial: string; slotsWritten: number }> {
+async function writeSchedule(rows: PlanRowWithDess[], slotCount: number, stepSeconds?: number, initialSocPercent?: number): Promise<{ serial: string; slotsWritten: number }> {
   const nSlots = Math.min(slotCount, rows.length);
   const slotSeconds = stepSeconds ?? (rows.length >= 2 ? (rows[1].timestampMs - rows[0].timestampMs) / 1000 : 900);
   validateSchedule(rows, nSlots, slotSeconds, Date.now());
@@ -283,15 +283,31 @@ async function writeSchedule(rows: PlanRowWithDess[], slotCount: number, stepSec
   // Preserve the existing mode-before-slots order until the Venus firmware
   // behavior for live slot replacement has been validated on this installation.
   await setModeVerified(client, serial, 4);
-  const slots = rows.slice(0, 4).map(row => ({
-    startEpoch: Math.round(row.timestampMs / 1000),
-    durationSeconds: slotSeconds,
-    strategy: row.dess.strategy,
-    flags: row.dess.flags,
-    socTarget: Math.round(row.dess.socTarget_percent),
-    restrictions: row.dess.restrictions,
-    allowGridFeedIn: row.dess.feedin,
-  }));
+  const slots = rows.slice(0, 4).map((row, index) => {
+    const plannedStartSoc = index === 0
+      ? initialSocPercent ?? row.soc_percent
+      : rows[index - 1].soc_percent;
+    const targetSoc = Math.round(row.dess.socTarget_percent);
+    // Victron stores schedule SoC targets as whole percentages. Rounding an
+    // idle target such as 31.98% up to 32% can make DESS charge at full power,
+    // even though the optimized row schedules no battery charging. For a
+    // hold/discharge target, never quantize above the predicted SoC at slot
+    // start. A deliberately raised target (e.g. rebalancing) remains intact.
+    const isHoldOrDischargeTarget = row.dess.socTarget_percent <= row.soc_percent + 0.1;
+    const plannedBatteryCharge = row.g2b > 1 || row.pv2b > 1;
+    const safeTargetSoc = isHoldOrDischargeTarget && !plannedBatteryCharge
+      ? Math.min(targetSoc, Math.floor(plannedStartSoc + 1e-6))
+      : targetSoc;
+    return {
+      startEpoch: Math.round(row.timestampMs / 1000),
+      durationSeconds: slotSeconds,
+      strategy: row.dess.strategy,
+      flags: row.dess.flags,
+      socTarget: safeTargetSoc,
+      restrictions: row.dess.restrictions,
+      allowGridFeedIn: row.dess.feedin,
+    };
+  });
   // Write complete slot objects, then verify every populated slot field.
   await Promise.all(slots.map((slot, i) => client.writeScheduleSlot(i, slot, { serial })));
   for (let i = 0; i < slots.length; i++) {

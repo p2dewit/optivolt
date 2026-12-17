@@ -43,6 +43,7 @@ export const setEvPreheat = (enabled) => postJson('/ev/preheat', { enabled });
 export const setEvCharging = (enabled) => postJson('/ev/charging', { enabled });
 export const setTrackedEvChargerState = (enabled) => postJson('/ev/charger-state', { enabled });
 export const fetchEvChargingStatus = () => getJson('/ev/charging/status');
+export const setTrackedEvSocPercent = (percent, rangeCalibration = null) => postJson('/ev/soc/correction', { percent, ...(rangeCalibration ?? {}) });
 
 // --- EV ---
 export const fetchEvSchedule = () => getJson('/ev/schedule');

@@ -1,7 +1,6 @@
 import type { PlanRow, SolverConfig, EvChargeMode } from './types.ts';
 import { lpVar } from './lp-vars.ts';
-
-const EV_CHARGE_VOLTAGE_V = 230; // single-phase AC voltage assumed for A conversion
+import { EV_CHARGE_VOLTAGE_V } from './ev-electrical.ts';
 
 // Minimal type for the HiGHS solver result columns (keyed by variable name).
 interface HighsColumn {

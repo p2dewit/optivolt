@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { actualTotalsByCoverage, dayActualsTooltipPrices, daySelectorLabel, plannedDayTotals, plannedRangeTotals } from '../../app/src/day-actuals.js';
+import { actualTotalsFromServer, addDailyGridCharge, dailyGridChargeCents, dayActualsTooltipPrices, daySelectorLabel, plannedDayTotals, plannedRangeTotals } from '../../app/src/day-actuals.js';
 
 const HOUR = 60 * 60_000;
 
@@ -66,19 +66,40 @@ describe('planned DAY ACTUALS totals', () => {
 describe('historical DAY ACTUALS totals', () => {
   const totals = { costs_cents: 100, revenue_cents: 150, batteryCosts_cents: 20, result_cents: 30 };
 
-  it('keeps independently complete costs visible when another historical input is missing', () => {
-    expect(actualTotalsByCoverage(totals, {
-      missingGridMs: 0, missingBatteryMs: 0, missingImportPriceMs: 90_000, missingExportPriceMs: 0,
-    }, true)).toEqual({
-      costs_cents: null, revenue_cents: 150, batteryCosts_cents: 20, result_cents: null,
-    });
+  it('shows the totals supplied by the server, including partial historical amounts', () => {
+    expect(actualTotalsFromServer(totals)).toEqual(totals);
   });
 
-  it('hides only the battery cost and result when battery coverage is incomplete', () => {
-    expect(actualTotalsByCoverage(totals, {
-      missingGridMs: 0, missingBatteryMs: 300_000, missingImportPriceMs: 0, missingExportPriceMs: 0,
-    }, true)).toEqual({
+  it('preserves unavailable totals when the server reports null', () => {
+    expect(actualTotalsFromServer({
       costs_cents: 100, revenue_cents: 150, batteryCosts_cents: null, result_cents: null,
+    })).toEqual({
+      costs_cents: 100, revenue_cents: 150, batteryCosts_cents: null, result_cents: null,
+    });
+  });
+});
+
+describe('DAY ACTUALS daily grid charges', () => {
+  it('uses the fixed daily fee regardless of the calendar month', () => {
+    expect(dailyGridChargeCents(1.3037, true)).toBe(130.37);
+  });
+
+  it('omits the fee when disabled and removes VAT for the ex-VAT display', () => {
+    expect(dailyGridChargeCents(1.3037, false)).toBe(0);
+    expect(dailyGridChargeCents(1.3037, true, 1 / 1.21)).toBeCloseTo(107.7438, 3);
+  });
+
+  it('adds the fee to import costs and recalculates the result', () => {
+    expect(addDailyGridCharge({
+      costs_cents: 500,
+      revenue_cents: 600,
+      batteryCosts_cents: 50,
+      result_cents: 50,
+    }, 1.3037, true)).toEqual({
+      costs_cents: 500 + 1.3037 * 100,
+      revenue_cents: 600,
+      batteryCosts_cents: 50,
+      result_cents: 600 - (500 + 1.3037 * 100) - 50,
     });
   });
 });

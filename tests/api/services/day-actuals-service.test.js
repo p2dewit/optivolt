@@ -30,6 +30,7 @@ beforeEach(() => {
     haUrl: 'ws://ha/api/websocket', haToken: 'secret', batteryCost_cent_per_kWh: 2,
     energyTax_eur_per_kWh: 0.09161, buyCost_eur_per_kWh: 0.015,
     sellCost_eur_per_kWh: -0.0105, vat_percent: 21, netMetering: true,
+    includeEnergyTaxInDayTotals: true,
   });
   mocks.timezone.mockResolvedValue('Europe/Amsterdam');
   mocks.history.mockResolvedValue([]);
@@ -178,4 +179,42 @@ it('prices historical export from HA EPEX history using OptiVolt all-in settings
 
   expect(result.totals.revenue_cents).toBeCloseTo(0.75 * 18.95949);
   expect(result.quality.missingExportPriceMs).toBe(0);
+});
+
+it('omits energy tax from historical import day totals when disabled', async () => {
+  const starts = [DAY_START, DAY_START + 300_000, DAY_START + 600_000];
+  mocks.stats.mockResolvedValue(rawFor(starts, { grid: [1000, 1000, 1000], pv: 500, battery: 0 }));
+  mocks.history.mockResolvedValue([[
+    { entity_id: 'sensor.epex_price_prediction', state: '5.458', last_updated: new Date(DAY_START + 11_000).toISOString() },
+  ]]);
+  mocks.settings.mockResolvedValue({
+    haUrl: 'ws://ha/api/websocket', haToken: 'secret', batteryCost_cent_per_kWh: 2,
+    energyTax_eur_per_kWh: 0.09161, buyCost_eur_per_kWh: 0.015,
+    sellCost_eur_per_kWh: -0.0105, vat_percent: 21, netMetering: true,
+    includeEnergyTaxInDayTotals: false,
+  });
+
+  const result = await getDayActuals(new Date(DAY_START + 15 * 60_000), '2026-10-27');
+
+  expect(result.totals.costs_cents).toBeCloseTo(0.75 * ((5.458 + 1.5) * 1.21));
+  expect(result.rows[0].ic).toBeCloseTo((5.458 + 1.5 + 9.161) * 1.21);
+});
+
+it('omits netted energy tax from historical export day totals when disabled', async () => {
+  const starts = [DAY_START, DAY_START + 300_000, DAY_START + 600_000];
+  mocks.stats.mockResolvedValue(rawFor(starts, { grid: [-1000, -1000, -1000], pv: 500, battery: 0 }));
+  mocks.history.mockResolvedValue([[
+    { entity_id: 'sensor.epex_price_prediction', state: '5.458', last_updated: new Date(DAY_START + 11_000).toISOString() },
+  ]]);
+  mocks.settings.mockResolvedValue({
+    haUrl: 'ws://ha/api/websocket', haToken: 'secret', batteryCost_cent_per_kWh: 2,
+    energyTax_eur_per_kWh: 0.09161, buyCost_eur_per_kWh: 0.015,
+    sellCost_eur_per_kWh: -0.0105, vat_percent: 21, netMetering: true,
+    includeEnergyTaxInDayTotals: false,
+  });
+
+  const result = await getDayActuals(new Date(DAY_START + 15 * 60_000), '2026-10-27');
+
+  expect(result.totals.revenue_cents).toBeCloseTo(0.75 * ((5.458 + 1.05) * 1.21));
+  expect(result.rows[0].ec).toBeCloseTo((5.458 + 9.161 + 1.05) * 1.21);
 });

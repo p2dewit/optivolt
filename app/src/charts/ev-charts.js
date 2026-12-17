@@ -5,6 +5,7 @@ import {
 import { SOLUTION_COLORS, dim } from './colors.js';
 import { buildTimeAxisFromTimestamps, dsBar, getBaseOptions, getChartTheme, renderChart } from './core.js';
 import { makeEvArrivalPlugin, makeEvAwayBandPlugin, makeEvDeparturePlugin, makeEvTargetPlugin } from './ev-annotations.js';
+import { evCurrentPerPhase } from '../ev-current.js';
 
 export function drawEvPowerChart(canvas, rows, _stepSize_m = 15, evSettings = {}, pricesKnownUntilMs = null) {
   const timestampsMs = rows.map(r => r.timestampMs);
@@ -17,7 +18,7 @@ export function drawEvPowerChart(canvas, rows, _stepSize_m = 15, evSettings = {}
 
   const toSourceAmps = (r, key) => {
     const total_W = (r.g2ev || 0) + (r.pv2ev || 0) + (r.b2ev || 0);
-    const ev_A = r.ev_charge_A || 0;
+    const ev_A = evCurrentPerPhase(r.ev_charge_A) ?? 0;
     return total_W > 0 ? ev_A * (r[key] || 0) / total_W : 0;
   };
 
@@ -56,7 +57,7 @@ export function drawEvPowerChart(canvas, rows, _stepSize_m = 15, evSettings = {}
 
       let html = ttHeader(time);
       if (sources.length) {
-        html += ttSection(`Charging — ${(row.ev_charge_A || 0).toFixed(1)} A total`);
+        html += ttSection(`Charging — ${(evCurrentPerPhase(row.ev_charge_A) ?? 0).toFixed(1)} A per phase`);
         for (const s of sources) {
           html += ttRow(s.color, s.label, `${toSourceAmps(row, s.key).toFixed(1)} A`);
         }

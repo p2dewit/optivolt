@@ -4,8 +4,13 @@ import { getLastPlan } from './planner-service.ts';
 import { fetchHaEntityState, setHaSwitch } from './ha-client.ts';
 import { loadEvChargeState, saveEvChargeState, updateEvChargeTracking } from './ev-charge-state-store.ts';
 import { isAddon } from '../env.ts';
+import { EV_CHARGE_PHASES, EV_CHARGE_VOLTAGE_V } from '../../lib/ev-electrical.ts';
+import { EV_SOC_SAMPLE_MAX_AGE_MS, isEvParked, isNewParkedEvSocSample } from './ev-soc-policy.ts';
 
 const POLL_MS = 30_000;
+const EV_TRACKED_SOC_MAX_AGE_MS = 24 * 60 * 60_000;
+const EV_ENERGY_SAMPLE_MAX_AGE_MS = 5 * 60_000;
+const EV_POWER_SAMPLE_MAX_AGE_MS = 5 * 60_000;
 const TARGET_STABLE_MS = 60_000;
 const MIN_SWITCH_INTERVAL_MS = 180_000;
 const CHARGE_POWER_THRESHOLD_W = 1;
@@ -14,9 +19,9 @@ const POWER_SAMPLE_MAX_AGE_MS = 60_000;
 const MANUAL_CONFIRM_TIMEOUT_MS = 90_000;
 const AUTOMATIC_CONFIRM_TIMEOUT_MS = 180_000;
 const POWER_CHECK_INTERVAL_MS = 3_000;
-const MIN_PHASE_DELTA_RATIO = 0.12;
 const STOP_CONFIRM_RATIO = 0.65;
 const VW_STATUS_WATCH_MS = 2 * 60 * 60_000;
+const GRID_RECOVERY_CONFIRM_MS = 60_000;
 
 interface PowerPair {
   l1: number;
@@ -34,6 +39,7 @@ interface PendingVerification {
   timedOut: boolean;
   socPercentBeforePulse: number | null;
   socSensorUpdatedAt: string | null;
+  totalChargedKWhBeforePulse: number | null;
   volkswagenStateBefore: string;
   volkswagenChangedBeforeMs: number;
 }
@@ -58,6 +64,53 @@ let lastFailedDesired: boolean | null = null;
 let lastPowerPair: PowerPair | null = null;
 let manualCommandInProgress = false;
 let volkswagenWatch: VolkswagenStatusWatch | null = null;
+let gridOutageDetected: boolean | null = null;
+let gridRecoveryCandidateSinceMs: number | null = null;
+
+async function readGridLostAlarm(settings: Settings): Promise<'alarm' | 'no_alarm' | null> {
+  if (!settings.evGridLostAlarmSensor) return null;
+  try {
+    const reading = await fetchHaEntityState({
+      haUrl: settings.haUrl,
+      haToken: settings.haToken,
+      entityId: settings.evGridLostAlarmSensor,
+    });
+    const state = reading.state.trim().toLowerCase();
+    return state === 'alarm' || state === 'no_alarm' ? state : null;
+  } catch {
+    return null;
+  }
+}
+
+async function updateGridOutageState(settings: Settings, nowMs = Date.now()): Promise<boolean> {
+  if (settings.evGridOutageBehavior !== 'stop') {
+    gridOutageDetected = false;
+    gridRecoveryCandidateSinceMs = null;
+    return false;
+  }
+  const alarm = await readGridLostAlarm(settings);
+  if (alarm === 'alarm') {
+    gridRecoveryCandidateSinceMs = null;
+    if (gridOutageDetected !== true) {
+      gridOutageDetected = true;
+      console.warn(`[ev-switch] Grid lost alarm confirmed on ${settings.evGridLostAlarmSensor}; EV starts are blocked and charging will be stopped.`);
+    }
+  } else if (alarm === 'no_alarm') {
+    gridRecoveryCandidateSinceMs ??= nowMs;
+    if (gridOutageDetected === true && nowMs - gridRecoveryCandidateSinceMs >= GRID_RECOVERY_CONFIRM_MS) {
+      gridOutageDetected = false;
+      console.info(`[ev-switch] Grid lost alarm cleared on ${settings.evGridLostAlarmSensor}; normal EV charging control is restored.`);
+    } else if (gridOutageDetected === null) {
+      gridOutageDetected = false;
+    }
+  } else {
+    // Unknown, unavailable, or warning states do not mean grid loss. They also
+    // cannot confirm recovery from an already observed alarm.
+    gridRecoveryCandidateSinceMs = null;
+    if (gridOutageDetected === null) gridOutageDetected = false;
+  }
+  return gridOutageDetected === true;
+}
 
 async function getSwitchCooldownRemainingMs(nowMs = Date.now()): Promise<number> {
   const state = await loadEvChargeState();
@@ -80,6 +133,13 @@ function finiteThreshold(settings: Settings): number {
   return Number.isFinite(settings.evChargingPowerDeltaThreshold_W) && settings.evChargingPowerDeltaThreshold_W >= 500
     ? settings.evChargingPowerDeltaThreshold_W
     : 1800;
+}
+
+function minimumPhaseDeltaW(settings: Settings, threshold: number): number {
+  const percent = Number.isFinite(settings.evChargingPowerMinPhaseIncrease_percent)
+    ? Math.max(0, Math.min(50, settings.evChargingPowerMinPhaseIncrease_percent))
+    : 20;
+  return Math.max(100, threshold * percent / 100);
 }
 
 async function readPowerPair(settings: Settings): Promise<PowerPair> {
@@ -111,7 +171,7 @@ function pairIsFresh(pair: PowerPair, nowMs = Date.now()): boolean {
 function hasExpectedDelta(baseline: PowerPair, current: PowerPair, desiredOn: boolean, settings: Settings): boolean {
   if (!pairIsFresh(current)) return false;
   const threshold = finiteThreshold(settings);
-  const minimumPhaseDelta = Math.max(100, threshold * MIN_PHASE_DELTA_RATIO);
+  const minimumPhaseDelta = minimumPhaseDeltaW(settings, threshold);
   const d1 = current.l1 - baseline.l1;
   const d2 = current.l2 - baseline.l2;
   if (desiredOn) {
@@ -126,45 +186,157 @@ function establishInitialOffState(pair: PowerPair, settings: Settings): boolean 
   return Math.max(0, pair.l1) + Math.max(0, pair.l2) <= finiteThreshold(settings) * STOP_CONFIRM_RATIO;
 }
 
-async function readSocSample(settings: Settings): Promise<{ percent: number; updatedAt: string } | null> {
+async function readSocSample(settings: Settings, nowMs = Date.now(), allowStale = false): Promise<{ percent: number; updatedAt: string } | null> {
   if (!settings.evSocSensor) return null;
   const state = await fetchHaEntityState({ haUrl: settings.haUrl, haToken: settings.haToken, entityId: settings.evSocSensor });
   const percent = Number(state.state);
-  if (!Number.isFinite(percent) || percent < 0 || percent > 100 || !Number.isFinite(Date.parse(state.last_updated))) return null;
-  return { percent, updatedAt: state.last_updated };
+  const updatedAt = String(state.attributes?.data_captured_at ?? state.last_updated);
+  const updatedMs = Date.parse(updatedAt);
+  if (!Number.isFinite(percent) || percent < 0 || percent > 100 || !Number.isFinite(updatedMs)
+    || (!allowStale && nowMs - updatedMs > EV_SOC_SAMPLE_MAX_AGE_MS) || updatedMs > nowMs + 60_000) return null;
+  return { percent, updatedAt };
+}
+
+async function readTotalChargedSample(settings: Settings, nowMs = Date.now()): Promise<{ kWh: number; updatedAt: string } | null> {
+  if (!settings.evTotalChargedSensor) return null;
+  try {
+    const state = await fetchHaEntityState({ haUrl: settings.haUrl, haToken: settings.haToken, entityId: settings.evTotalChargedSensor });
+    const value = Number(state.state);
+    const unit = String(state.attributes?.unit_of_measurement ?? '').trim().toLowerCase();
+    const kWh = unit === 'wh' ? value / 1000 : value;
+    const updatedMs = Date.parse(state.last_updated);
+    if (!Number.isFinite(kWh) || kWh < 0 || !Number.isFinite(updatedMs)
+      || nowMs - updatedMs > EV_ENERGY_SAMPLE_MAX_AGE_MS || updatedMs > nowMs + 60_000) return null;
+    if (unit && unit !== 'wh' && unit !== 'kwh') return null;
+    return { kWh, updatedAt: state.last_updated };
+  } catch {
+    return null;
+  }
+}
+
+async function readTotalChargedKWh(settings: Settings): Promise<number | null> {
+  return (await readTotalChargedSample(settings))?.kWh ?? null;
+}
+
+async function readChargingPowerSample(settings: Settings, nowMs = Date.now()): Promise<{ watts: number; updatedAt: string } | null> {
+  if (!settings.evChargingPowerSensor) return null;
+  try {
+    const state = await fetchHaEntityState({ haUrl: settings.haUrl, haToken: settings.haToken, entityId: settings.evChargingPowerSensor });
+    const value = Number(state.state);
+    const unit = String(state.attributes?.unit_of_measurement ?? 'W').trim().toLowerCase();
+    const watts = unit === 'kw' ? value * 1000 : value;
+    const updatedMs = Date.parse(state.last_updated);
+    if (!Number.isFinite(watts) || watts < 0 || watts > 25_000 || !Number.isFinite(updatedMs)
+      || nowMs - updatedMs > EV_POWER_SAMPLE_MAX_AGE_MS || updatedMs > nowMs + 60_000
+      || (unit !== 'w' && unit !== 'kw')) return null;
+    return { watts, updatedAt: state.last_updated };
+  } catch {
+    return null;
+  }
 }
 
 async function advanceEstimatedSoc(settings: Settings, nowMs = Date.now()) {
   const state = await loadEvChargeState();
-  if (state.estimatedSocPercent == null || !state.socUpdatedAt) return state;
+  const [plugEntity, totalSample, chargingPowerSample] = await Promise.all([
+    settings.evPlugSensor
+      ? fetchHaEntityState({ haUrl: settings.haUrl, haToken: settings.haToken, entityId: settings.evPlugSensor }).catch(() => null)
+      : Promise.resolve(null),
+    readTotalChargedSample(settings),
+    readChargingPowerSample(settings, nowMs),
+  ]);
+  const parked = isEvParked(plugEntity?.state, state.charging, state.chargerEnabled);
+  const sensorSample = await readSocSample(settings, nowMs, parked).catch(() => null);
+  if (state.estimatedSocPercent == null || !state.socUpdatedAt) {
+    if (!sensorSample) return state;
+    return updateEvChargeTracking({
+      estimatedSocPercent: sensorSample.percent,
+      socUpdatedAt: new Date(nowMs).toISOString(),
+      socSensorValuePercent: sensorSample.percent,
+      socSensorUpdatedAt: sensorSample.updatedAt,
+      ...(state.charging === true ? {
+        chargingSessionStartSocPercent: sensorSample.percent,
+        chargingSessionStartTotalKWh: totalSample?.kWh ?? null,
+      } : {}),
+    });
+  }
   let estimatedSocPercent = state.estimatedSocPercent;
   const lastSocAt = Date.parse(state.socUpdatedAt);
-  if (state.charging === true && Number.isFinite(lastSocAt) && nowMs > lastSocAt) {
-    const elapsedHours = (nowMs - lastSocAt) / 3_600_000;
-    const chargePowerW = (settings.evObservedChargingCurrent_A || 10) * 230;
-    const batteryPowerW = chargePowerW * settings.evChargeEfficiency_percent / 100;
-    estimatedSocPercent = Math.min(100, estimatedSocPercent
-      + (batteryPowerW * elapsedHours / (settings.evBatteryCapacity_kWh * 1000)) * 100);
+  const capacityKWh = settings.evBatteryCapacity_kWh;
+  let learnedChargeEfficiencyPercent = state.learnedChargeEfficiencyPercent;
+  const efficiency = (learnedChargeEfficiencyPercent ?? settings.evChargeEfficiency_percent) / 100;
+  let meterEstimateUsed = false;
+  if (state.charging === true && state.chargingSessionStartSocPercent != null
+    && state.chargingSessionStartTotalKWh != null && totalSample
+    && nowMs - Date.parse(totalSample.updatedAt) <= EV_ENERGY_SAMPLE_MAX_AGE_MS
+    && totalSample.kWh >= state.chargingSessionStartTotalKWh && capacityKWh > 0) {
+    const deliveredKWh = totalSample.kWh - state.chargingSessionStartTotalKWh;
+    const meterAtMs = Date.parse(totalSample.updatedAt);
+    const powerTailKWh = chargingPowerSample && nowMs > meterAtMs
+      ? chargingPowerSample.watts * ((nowMs - meterAtMs) / 3_600_000) / 1000
+      : 0;
+    estimatedSocPercent = Math.min(100, state.chargingSessionStartSocPercent
+      + ((deliveredKWh + powerTailKWh) * efficiency / capacityKWh) * 100);
+    meterEstimateUsed = true;
   }
-  let sensorSample: { percent: number; updatedAt: string } | null = null;
-  try { sensorSample = await readSocSample(settings); } catch { /* Keep the power-based estimate when VW/HA is unavailable. */ }
+  if (state.charging === true && !meterEstimateUsed && Number.isFinite(lastSocAt) && nowMs > lastSocAt && capacityKWh > 0) {
+    const elapsedHours = (nowMs - lastSocAt) / 3_600_000;
+    // Prefer measured EV power; if its integration drops out, keep the SoC estimate moving using
+    // the configured charging current instead of freezing at the last vehicle reading.
+    const chargePowerW = chargingPowerSample?.watts
+      ?? (settings.evObservedChargingCurrent_A || 10) * EV_CHARGE_VOLTAGE_V * EV_CHARGE_PHASES;
+    const batteryPowerW = chargePowerW * efficiency;
+    estimatedSocPercent = Math.min(100, estimatedSocPercent
+      + (batteryPowerW * elapsedHours / (capacityKWh * 1000)) * 100);
+  }
   const previousSensorAt = Date.parse(state.socSensorUpdatedAt ?? '');
   const sampleAt = Date.parse(sensorSample?.updatedAt ?? '');
   let sensorSocUpdatedAt = state.socSensorUpdatedAt;
   let socSensorValuePercent = state.socSensorValuePercent;
-  if (sensorSample && Number.isFinite(sampleAt) && (!Number.isFinite(previousSensorAt) || sampleAt > previousSensorAt)) {
+  let chargingSessionStartTotalKWh = state.chargingSessionStartTotalKWh;
+  let chargingSessionStartSocPercent = state.chargingSessionStartSocPercent;
+  const newParkedSample = sensorSample != null && isNewParkedEvSocSample(
+    parked,
+    sampleAt,
+    previousSensorAt,
+  );
+  if (sensorSample && Number.isFinite(sampleAt)
+    && ((!Number.isFinite(previousSensorAt) || sampleAt > previousSensorAt) || newParkedSample)) {
+    // Learn the effective charging efficiency from pairs of fresh Volkswagen SoC and total-energy
+    // readings. Ignore small/noisy samples and blend gradually so rounded or delayed SoC updates
+    // cannot make the estimate jump.
+    if (state.charging === true && chargingSessionStartSocPercent != null
+      && chargingSessionStartTotalKWh != null && totalSample && capacityKWh > 0) {
+      const deliveredKWh = totalSample.kWh - chargingSessionStartTotalKWh;
+      const observedSocGain = sensorSample.percent - chargingSessionStartSocPercent;
+      if (deliveredKWh >= 0.75 && observedSocGain >= 1 && observedSocGain <= 25) {
+        const observedEfficiencyPercent = observedSocGain * capacityKWh / deliveredKWh;
+        if (Number.isFinite(observedEfficiencyPercent) && observedEfficiencyPercent >= 50 && observedEfficiencyPercent <= 100) {
+          const previousEfficiency = learnedChargeEfficiencyPercent ?? settings.evChargeEfficiency_percent;
+          learnedChargeEfficiencyPercent = Math.min(100, Math.max(50, previousEfficiency * 0.8 + observedEfficiencyPercent * 0.2));
+        }
+      }
+    }
     sensorSocUpdatedAt = sensorSample.updatedAt;
     socSensorValuePercent = sensorSample.percent;
-    if (state.charging === true) estimatedSocPercent = Math.max(estimatedSocPercent, sensorSample.percent);
-    else if (state.charging === false && Number.isFinite(lastSocAt) && sampleAt > lastSocAt) estimatedSocPercent = sensorSample.percent;
+    if (state.charging === true) {
+      // A fresh vehicle reading is the new SoC anchor. Reset the energy baseline
+      // too, so energy already represented by this reading is not counted twice.
+      estimatedSocPercent = sensorSample.percent;
+      chargingSessionStartSocPercent = sensorSample.percent;
+      chargingSessionStartTotalKWh = totalSample?.kWh ?? null;
+    }
+    else estimatedSocPercent = sensorSample.percent;
   }
   if (Math.abs(estimatedSocPercent - state.estimatedSocPercent) < 0.001
-    && sensorSocUpdatedAt === state.socSensorUpdatedAt) return state;
+    && sensorSocUpdatedAt === state.socSensorUpdatedAt
+    && learnedChargeEfficiencyPercent === state.learnedChargeEfficiencyPercent) return state;
   return updateEvChargeTracking({
     estimatedSocPercent,
     socUpdatedAt: new Date(nowMs).toISOString(),
     socSensorUpdatedAt: sensorSocUpdatedAt,
     socSensorValuePercent,
+    learnedChargeEfficiencyPercent,
+    ...(state.charging === true ? { chargingSessionStartTotalKWh, chargingSessionStartSocPercent } : {}),
   });
 }
 
@@ -206,6 +378,8 @@ async function getChargingStatus(settings: Settings, pair?: PowerPair) {
     chargerEnabled: state.chargerEnabled,
     confirmedAt: state.confirmedAt,
     confirmation: state.confirmation,
+    chargingSessionStartTotalKWh: state.chargingSessionStartTotalKWh,
+    chargingSessionStartSocPercent: state.chargingSessionStartSocPercent,
     l1_W: currentPair?.l1 ?? null,
     l2_W: currentPair?.l2 ?? null,
     pending: pendingVerification !== null || state.pendingCommand !== null,
@@ -214,6 +388,12 @@ async function getChargingStatus(settings: Settings, pair?: PowerPair) {
       ? { enabled: manualOverride.on, until: new Date(manualOverride.untilMs).toISOString() }
       : null,
     estimatedSocPercent: state.estimatedSocPercent,
+    socUpdatedAt: state.socUpdatedAt,
+    learnedChargeEfficiencyPercent: state.learnedChargeEfficiencyPercent,
+    rangeReferenceSocPercent: state.rangeReferenceSocPercent,
+    rangeReferenceKm: state.rangeReferenceKm,
+    rangeReferenceTemperatureC: state.rangeReferenceTemperatureC,
+    rangeReferenceAt: state.rangeReferenceAt,
     lastVolkswagenLatencySeconds: state.lastVolkswagenLatencySeconds,
     lastVolkswagenLatencyAt: state.lastVolkswagenLatencyAt,
   };
@@ -225,6 +405,68 @@ export async function fetchEvChargingStatus(settings?: Settings) {
   return getChargingStatus(loaded);
 }
 
+/** Manually anchor the persisted EV SoC estimate, without changing Home Assistant. */
+export async function setTrackedEvSocPercent(percent: number, rangeCalibration?: { rangeKm: number; temperatureC: number }) {
+  if (!Number.isFinite(percent) || percent < 0 || percent > 100) {
+    throw new Error('EV SoC correction must be between 0 and 100 percent');
+  }
+  if (rangeCalibration && (!Number.isFinite(rangeCalibration.rangeKm) || rangeCalibration.rangeKm <= 0
+    || !Number.isFinite(rangeCalibration.temperatureC) || rangeCalibration.temperatureC < -50 || rangeCalibration.temperatureC > 70)) {
+    throw new Error('Range calibration requires a valid range and outside temperature');
+  }
+  const settings = await loadSettings();
+  const state = await loadEvChargeState();
+  const totalSample = state.charging === true ? await readTotalChargedSample(settings) : null;
+  const nowMs = Date.now();
+  let observedSensorValue = state.socSensorValuePercent;
+  let observedSensorUpdatedAt = state.socSensorUpdatedAt;
+  if (settings.evSocSensor) {
+    try {
+      const sensor = await fetchHaEntityState({ haUrl: settings.haUrl, haToken: settings.haToken, entityId: settings.evSocSensor });
+      const sensorPercent = Number(sensor.state);
+      const sensorUpdatedAt = String(sensor.attributes?.data_captured_at ?? sensor.last_updated);
+      const sensorUpdatedAtMs = Date.parse(sensorUpdatedAt);
+      const previousSensorAtMs = Date.parse(observedSensorUpdatedAt ?? '');
+      if (Number.isFinite(sensorPercent) && sensorPercent >= 0 && sensorPercent <= 100
+        && Number.isFinite(sensorUpdatedAtMs) && sensorUpdatedAtMs <= nowMs + 60_000
+        && (!Number.isFinite(previousSensorAtMs) || sensorUpdatedAtMs > previousSensorAtMs)) {
+        // Remember the reading already present when the correction was entered. It must not
+        // immediately overwrite the user's correction; only a later vehicle update may do so.
+        observedSensorValue = sensorPercent;
+        observedSensorUpdatedAt = sensorUpdatedAt;
+      }
+    } catch {
+      // The manual value remains useful when the vehicle integration is currently unavailable.
+    }
+  }
+  const updated = await updateEvChargeTracking({
+    estimatedSocPercent: percent,
+    socUpdatedAt: new Date(nowMs).toISOString(),
+    socSensorValuePercent: observedSensorValue,
+    socSensorUpdatedAt: observedSensorUpdatedAt,
+    ...(rangeCalibration ? {
+      rangeReferenceSocPercent: percent,
+      rangeReferenceKm: rangeCalibration.rangeKm,
+      rangeReferenceTemperatureC: rangeCalibration.temperatureC,
+      rangeReferenceAt: new Date(nowMs).toISOString(),
+    } : {}),
+    ...(state.charging === true ? {
+      chargingSessionStartSocPercent: percent,
+      chargingSessionStartTotalKWh: totalSample?.kWh ?? null,
+    } : {}),
+  });
+  console.info(`[ev-switch] Tracked EV SoC manually corrected to ${percent.toFixed(1)}%`);
+  return {
+    estimatedSocPercent: updated.estimatedSocPercent,
+    learnedChargeEfficiencyPercent: updated.learnedChargeEfficiencyPercent,
+    socUpdatedAt: updated.socUpdatedAt,
+    rangeReferenceSocPercent: updated.rangeReferenceSocPercent,
+    rangeReferenceKm: updated.rangeReferenceKm,
+    rangeReferenceTemperatureC: updated.rangeReferenceTemperatureC,
+    rangeReferenceAt: updated.rangeReferenceAt,
+  };
+}
+
 /** Correct OptiVolt's persisted view of the momentary charger toggle without pulsing it. */
 export async function setTrackedEvChargerState(enabled: boolean) {
   if (running || manualCommandInProgress) throw new Error('Wait until EV charging control is idle before correcting the tracked charger state');
@@ -233,11 +475,24 @@ export async function setTrackedEvChargerState(enabled: boolean) {
   }
   manualCommandInProgress = true;
   try {
-    const state = await updateEvChargeTracking({
-      chargerEnabled: enabled,
-      ...(enabled ? { autoStopLatchTargetSocPercent: null, autoStopLatchAtMs: null } : {}),
-    });
-    console.info(`[ev-switch] Tracked charger state manually corrected to ${enabled ? 'on' : 'off'}; no Shelly pulse sent`);
+    // The CHARGER control is a manual correction of the tracked toggle state.
+    // Turning it off also ends the logical charging session immediately; the
+    // Shelly pulse is not sent from this correction control.
+    const state = enabled
+      ? await updateEvChargeTracking({
+        chargerEnabled: true,
+        autoStopLatchTargetSocPercent: null,
+        autoStopLatchAtMs: null,
+      })
+      : await saveEvChargeState(false, 'low-load', {
+        chargerEnabled: false,
+        autoStopLatchTargetSocPercent: null,
+        autoStopLatchAtMs: null,
+      });
+    if (!enabled) setManualEvChargeOverride(false);
+    console.info(enabled
+      ? '[ev-switch] Tracked charger state manually corrected to on; no Shelly pulse sent'
+      : '[ev-switch] Tracked charger state manually corrected to off; charging session ended without sending a Shelly pulse');
     return { chargerEnabled: state.chargerEnabled, charging: state.charging };
   } finally {
     manualCommandInProgress = false;
@@ -283,13 +538,19 @@ async function pulseChargeButton(settings: Settings, desiredOn: boolean, baselin
   if (remainingMs > 0) throw switchCooldownError(remainingMs);
   const pulseAtMs = Date.now();
   let socSample: { percent: number; updatedAt: string } | null = null;
+  let socPercentBeforePulse: number | null = null;
   if (desiredOn) {
-    try { socSample = await readSocSample(settings); } catch { /* A start pulse needs a trustworthy SoC baseline to enforce the planned target. */ }
-    if (!socSample) {
+    try { socSample = await readSocSample(settings, pulseAtMs); } catch { /* Fall back to a recent tracked estimate when HA/VW is unavailable. */ }
+    const tracked = await loadEvChargeState();
+    const trackedAtMs = Date.parse(tracked.socUpdatedAt ?? '');
+    const trackedIsRecent = tracked.estimatedSocPercent != null && Number.isFinite(trackedAtMs)
+      && pulseAtMs - trackedAtMs <= EV_TRACKED_SOC_MAX_AGE_MS && trackedAtMs <= pulseAtMs + 60_000;
+    socPercentBeforePulse = socSample?.percent ?? (trackedIsRecent ? tracked.estimatedSocPercent : null);
+    if (socPercentBeforePulse == null) {
       throw new Error('Cannot start EV charging because the configured SoC sensor did not provide a valid reading. A fresh baseline is required to estimate charging progress and stop at the planned target.');
     }
-    if (socSample.percent >= FULL_SOC_THRESHOLD_PERCENT) {
-      throw new Error(`Cannot start EV charging because the configured SoC sensor reports ${socSample.percent.toFixed(1)}%; a start pulse at full SoC could toggle an already-enabled charger the wrong way.`);
+    if (socPercentBeforePulse >= FULL_SOC_THRESHOLD_PERCENT) {
+      throw new Error(`Cannot start EV charging because the current SoC estimate is ${socPercentBeforePulse.toFixed(1)}%; a start pulse at full SoC could toggle an already-enabled charger the wrong way.`);
     }
   }
   let volkswagenStateBefore = '';
@@ -310,8 +571,9 @@ async function pulseChargeButton(settings: Settings, desiredOn: boolean, baselin
     pulseAtMs,
     deadlineMs: pulseAtMs + timeoutMs,
     timedOut: false,
-    socPercentBeforePulse: socSample?.percent ?? (await loadEvChargeState()).estimatedSocPercent,
-    socSensorUpdatedAt: socSample?.updatedAt ?? (await loadEvChargeState()).socSensorUpdatedAt,
+    socPercentBeforePulse: socPercentBeforePulse ?? (await loadEvChargeState()).estimatedSocPercent,
+    socSensorUpdatedAt: socSample?.updatedAt ?? null,
+    totalChargedKWhBeforePulse: desiredOn ? await readTotalChargedKWh(settings) : null,
     volkswagenStateBefore,
     volkswagenChangedBeforeMs,
   };
@@ -348,19 +610,27 @@ async function confirmPowerTransition(settings: Settings, current: PowerPair, no
   const confirmed = pendingVerification;
   pendingVerification = null;
   lastFailedDesired = null;
+  const previousState = await loadEvChargeState();
   const tracked = confirmed.desiredOn
     ? {
       estimatedSocPercent: confirmed.socPercentBeforePulse,
       socUpdatedAt: new Date(confirmed.pulseAtMs).toISOString(),
-      socSensorValuePercent: confirmed.socPercentBeforePulse,
-      socSensorUpdatedAt: confirmed.socSensorUpdatedAt,
+      socSensorValuePercent: confirmed.socSensorUpdatedAt != null
+        ? confirmed.socPercentBeforePulse
+        : previousState.socSensorValuePercent,
+      socSensorUpdatedAt: confirmed.socSensorUpdatedAt ?? previousState.socSensorUpdatedAt,
+      chargingSessionStartTotalKWh: confirmed.totalChargedKWhBeforePulse,
+      chargingSessionStartSocPercent: confirmed.socPercentBeforePulse,
     }
     : {
       ...(await advanceEstimatedSoc(settings, nowMs)),
       socUpdatedAt: new Date(nowMs).toISOString(),
     };
   const saved = await saveEvChargeState(confirmed.desiredOn, 'power-delta', {
-    ...tracked, chargerEnabled: confirmed.desiredOn, pendingCommand: null,
+    ...tracked,
+    ...(confirmed.desiredOn ? { chargingSessionStartedAtMs: confirmed.pulseAtMs } : {}),
+    chargerEnabled: confirmed.desiredOn,
+    pendingCommand: null,
   });
   console.info(`[ev-switch] Charging ${confirmed.desiredOn ? 'started' : 'stopped'} confirmed by simultaneous AC-OUT phase power change after ${((nowMs - confirmed.pulseAtMs) / 1000).toFixed(1)}s`);
   await startVolkswagenLatencyWatch(settings, confirmed.desiredOn, confirmed.pulseAtMs, nowMs, confirmed.volkswagenStateBefore, confirmed.volkswagenChangedBeforeMs);
@@ -436,6 +706,11 @@ export async function requestManualEvCharging(settings: Settings, enabled: boole
     if (!settings.evChargeSwitch) throw new Error('Configure a Charge button entity ID first');
     if (!settings.evAcOutPowerL1Sensor || !settings.evAcOutPowerL2Sensor) throw new Error('Configure both Victron AC-OUT power sensors before controlling EV charging');
     if (!settings.haUrl && !isAddon()) throw new Error('HA URL is not configured');
+    if (enabled && settings.evGridOutageBehavior === 'stop') {
+      const outageAlreadyDetected = await updateGridOutageState(settings);
+      const gridAlarm = await readGridLostAlarm(settings);
+      if (outageAlreadyDetected || gridAlarm === 'alarm') throw new Error('EV charging cannot be started while the Victron Grid lost alarm is active');
+    }
 
     const initialCableState = await readCable(settings);
     if (!isCableConnectedAndLocked(initialCableState)) throw new Error('Charging can only be controlled while the cable is connected and locked');
@@ -530,6 +805,7 @@ async function tick(): Promise<void> {
     if (!settings.haUrl && !isAddon()) return;
 
     const nowMs = Date.now();
+    const gridOutageStop = await updateGridOutageState(settings, nowMs);
     let power: PowerPair;
     try { power = await readPowerPair(settings); }
     catch (error) {
@@ -568,6 +844,14 @@ async function tick(): Promise<void> {
         actual = await loadEvChargeState();
       }
     }
+    // A just-sent start pulse must not keep the outage safety stop waiting for
+    // its full confirmation timeout. The normal three-minute pulse cooldown
+    // still applies before OptiVolt can send the compensating stop pulse.
+    if (pendingVerification?.desiredOn && gridOutageStop) {
+      console.warn('[ev-switch] Cancelling pending EV start verification because grid-outage protection is active');
+      await markPendingVerificationTimedOut();
+      actual = await loadEvChargeState();
+    }
 
     if (actual.charging === null && establishInitialOffState(power, settings)) actual = await saveEvChargeState(false, 'low-load');
 
@@ -584,6 +868,8 @@ async function tick(): Promise<void> {
         const socSample = await readSocSample(settings).catch(() => null);
         actual = await saveEvChargeState(true, 'power-delta', {
           chargerEnabled: true,
+          chargingSessionStartTotalKWh: await readTotalChargedKWh(settings),
+          chargingSessionStartSocPercent: socSample?.percent ?? actual.estimatedSocPercent,
           estimatedSocPercent: socSample?.percent ?? actual.estimatedSocPercent,
           socUpdatedAt: new Date(nowMs).toISOString(),
           socSensorValuePercent: socSample?.percent ?? actual.socSensorValuePercent,
@@ -594,7 +880,11 @@ async function tick(): Promise<void> {
         await startVolkswagenLatencyWatch(settings, true, lastPowerPair.sampledAtMs, nowMs, '', 0);
       } else if (actual.charging === true && hasExpectedDelta(lastPowerPair, power, false, settings)) {
         if (externalButtonPulseObserved) {
-          const knownSoc = Math.max(actual.estimatedSocPercent ?? -Infinity, actual.socSensorValuePercent ?? -Infinity);
+          const sensorAtMs = Date.parse(actual.socSensorUpdatedAt ?? '');
+          const freshSensorSoc = Number.isFinite(sensorAtMs) && nowMs - sensorAtMs <= EV_SOC_SAMPLE_MAX_AGE_MS
+            ? actual.socSensorValuePercent ?? -Infinity
+            : -Infinity;
+          const knownSoc = Math.max(actual.estimatedSocPercent ?? -Infinity, freshSensorSoc);
           const highSocManualStop = knownSoc > 95;
           actual = await saveEvChargeState(false, 'power-delta', {
             chargerEnabled: false,
@@ -643,11 +933,30 @@ async function tick(): Promise<void> {
     const targetReached = planTarget.targetSocPercent != null
       && actual.estimatedSocPercent != null
       && actual.estimatedSocPercent >= planTarget.targetSocPercent;
-    const fullSoc = Math.max(actual.estimatedSocPercent ?? -Infinity, actual.socSensorValuePercent ?? -Infinity) >= FULL_SOC_THRESHOLD_PERCENT;
-    const desiredOn = targetReached || fullSoc || autoStopLatched ? false : manualOverride ? manualOverride.on : planTarget.on;
-    const hardStop = targetReached || fullSoc || autoStopLatched || !!manualOverride || planTarget.hardStop;
+    const sensorAtMs = Date.parse(actual.socSensorUpdatedAt ?? '');
+    const freshSensorSoc = Number.isFinite(sensorAtMs) && nowMs - sensorAtMs <= EV_SOC_SAMPLE_MAX_AGE_MS
+      ? actual.socSensorValuePercent ?? -Infinity
+      : -Infinity;
+    const fullSoc = Math.max(actual.estimatedSocPercent ?? -Infinity, freshSensorSoc) >= FULL_SOC_THRESHOLD_PERCENT;
+    const minimumBlockMs = Math.max(0, settings.evMinChargeBlock_minutes ?? 0) * 60_000;
+    const sessionStartedAtMs = actual.chargingSessionStartedAtMs;
+    const minimumBlockStillActive = actual.charging === true
+      && minimumBlockMs > 0
+      && sessionStartedAtMs != null
+      && planTarget.on
+      && nowMs < sessionStartedAtMs + minimumBlockMs;
+    const desiredOn = gridOutageStop
+      ? false
+      : targetReached || fullSoc || autoStopLatched
+        ? false
+        : manualOverride
+          ? manualOverride.on
+          : minimumBlockStillActive
+            ? true
+            : planTarget.on;
+    const hardStop = gridOutageStop || targetReached || fullSoc || autoStopLatched || !!manualOverride || planTarget.hardStop;
     if (fullSoc && actual.charging !== false) {
-      console.info(`[ev-switch] Full SoC (${Math.max(actual.estimatedSocPercent ?? -Infinity, actual.socSensorValuePercent ?? -Infinity).toFixed(1)}%) prevents any further EV start pulse`);
+      console.info(`[ev-switch] Full SoC (${Math.max(actual.estimatedSocPercent ?? -Infinity, freshSensorSoc).toFixed(1)}%) prevents any further EV start pulse`);
     }
     if (targetReached && actual.charging === true) {
       console.info(`[ev-switch] Estimated EV SoC ${actual.estimatedSocPercent!.toFixed(2)}% reached planned target ${planTarget.targetSocPercent!.toFixed(2)}%; requesting stop`);
@@ -664,7 +973,7 @@ async function tick(): Promise<void> {
     const cableConnected = isCableConnectedAndLocked(cableState);
     const cableJustConnected = cableConnected && lastCableConnected !== true;
     lastCableConnected = cableConnected;
-    if (!cableConnected) {
+    if (!cableConnected && !(gridOutageStop && !desiredOn)) {
       // Cable guard applies before both start and stop pulses.
       pendingTarget = null;
       return;
