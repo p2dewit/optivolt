@@ -3,7 +3,7 @@ import {
   ttHeader, ttRow, ttSection, ttDivider, ttPrices,
 } from '../chart-tooltip.js?v=20261218-header-nl-copy-v2';
 import { SOLUTION_COLORS, dim } from './colors.js';
-import { buildTimeAxisFromTimestamps, dsBar, getBaseOptions, getChartTheme, makeEnergyPriceOverlay, renderChart } from './core.js?v=20261218-header-nl-copy-v2';
+import { buildTimeAxisFromTimestamps, dsBar, getBaseOptions, getChartTheme, makeEnergyPriceOverlay, renderChart } from './core.js?v=20261219-soc-price-lines-mobile-v1';
 import { makeEvArrivalPlugin, makeEvAwayBandPlugin, makeEvDeparturePlugin, makeEvTargetPlugin } from './ev-annotations.js';
 import { evCurrentPerPhase } from '../ev-current.js';
 import { getUiLocale, t } from '../i18n.js?v=20261218-header-nl-copy-v2';

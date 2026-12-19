@@ -81,7 +81,7 @@ export function makeEnergyPriceOverlay(rows, pricesKnownUntilMs = null) {
     type: "line",
     yAxisID: "y2",
     backgroundColor: "transparent",
-    borderWidth: 1.75,
+    borderWidth: context => context.chart.width <= 640 ? 0.875 : 1.75,
     stepped: true,
     pointRadius: 0,
     pointHitRadius: 8,

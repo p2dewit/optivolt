@@ -24,6 +24,8 @@ describe('makeEnergyPriceOverlay', () => {
       [10.12345, 18.75, 28.5],
     ]);
     expect(overlay.datasets.every(dataset => dataset.yAxisID === 'y2' && dataset.stepped)).toBe(true);
+    expect(overlay.datasets.every(dataset => dataset.borderWidth({ chart: { width: 320 } }) === 0.875)).toBe(true);
+    expect(overlay.datasets.every(dataset => dataset.borderWidth({ chart: { width: 800 } }) === 1.75)).toBe(true);
     expect(overlay.datasets[0].segment.borderDash({ p0DataIndex: 0 })).toBeUndefined();
     expect(overlay.datasets[0].segment.borderDash({ p0DataIndex: 1 })).toEqual([4, 3]);
     expect(overlay.plugins).toHaveLength(1);
