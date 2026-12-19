@@ -93,6 +93,8 @@ export interface Settings {
   buyCost_eur_per_kWh: number;
   sellCost_eur_per_kWh: number;
   vat_percent: number;
+  /** IP address used by scripts/fetch_epexprediction.py to reach EpexPredictor. */
+  epexPredictorIp: string;
   netMetering: boolean;
   showPricesInclVat: boolean;
   /** Whether energy tax is included in DAY ACTUALS import and export amounts. */

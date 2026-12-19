@@ -1,6 +1,7 @@
-import { SOLUTION_COLORS } from "./charts.js";
+import { SOLUTION_COLORS } from "./charts.js?v=20261218-header-nl-copy-v2";
 import { getStoredFlowsResolution, getStoredViewRange } from "./plan-view.js";
 import { parseQuickSettingSelection, writeQuickSettingSelection } from "./optimizer-quick-settings.js";
+import { getUiLocale } from "./i18n.js?v=20261218-header-nl-copy-v2";
 
 // ---------- UI <-> settings snapshot ----------
 export function snapshotUI(els) {
@@ -42,6 +43,7 @@ export function snapshotUI(els) {
     buyCost_eur_per_kWh: num(els.buyCost?.value),
     sellCost_eur_per_kWh: num(els.sellCost?.value),
     vat_percent: num(els.vatPercent?.value),
+    epexPredictorIp: els.epexPredictorIp?.value?.trim() ?? '',
     netMetering: !!els.netMetering?.checked,
     showPricesInclVat: !!els.showPricesInclVat?.checked,
     includeEnergyTaxInDayTotals: !!els.includeEnergyTaxInDayTotals?.checked,
@@ -60,6 +62,7 @@ export function snapshotUI(els) {
       aggressive: num(els.solverMipGap?.dataset.mipGapAggressive ?? (els.solverBenchmarkStrategy?.value === "aggressive" ? els.solverMipGap?.value : undefined) ?? 2),
       green: num(els.solverMipGap?.dataset.mipGapGreen ?? (els.solverBenchmarkStrategy?.value === "green" ? els.solverMipGap?.value : undefined) ?? 2),
       winter: num(els.solverMipGap?.dataset.mipGapWinter ?? (els.solverBenchmarkStrategy?.value === "winter" ? els.solverMipGap?.value : undefined) ?? 2),
+      self_sufficiency: num(els.solverMipGap?.dataset.mipGapSelfSufficiency ?? (els.solverBenchmarkStrategy?.value === "self_sufficiency" ? els.solverMipGap?.value : undefined) ?? 2),
     },
 
     // ALGORITHM
@@ -169,6 +172,7 @@ export function hydrateUI(els, obj = {}) {
   setFixedIfDef(els.buyCost, obj.buyCost_eur_per_kWh, 5);
   setFixedIfDef(els.sellCost, obj.sellCost_eur_per_kWh, 5);
   setFixedIfDef(els.vatPercent, obj.vat_percent, 2);
+  setIfDef(els.epexPredictorIp, obj.epexPredictorIp);
   if (els.netMetering && obj.netMetering != null) els.netMetering.checked = !!obj.netMetering;
   if (els.showPricesInclVat) els.showPricesInclVat.checked = obj.showPricesInclVat !== false;
   if (els.includeEnergyTaxInDayTotals) els.includeEnergyTaxInDayTotals.checked = obj.includeEnergyTaxInDayTotals === true;
@@ -192,6 +196,7 @@ export function hydrateUI(els, obj = {}) {
     els.solverMipGap.dataset.mipGapAggressive = String(gaps.aggressive ?? 2);
     els.solverMipGap.dataset.mipGapGreen = String(gaps.green ?? 2);
     els.solverMipGap.dataset.mipGapWinter = String(gaps.winter ?? 2);
+    els.solverMipGap.dataset.mipGapSelfSufficiency = String(gaps.self_sufficiency ?? 2);
     const strategy = els.solverBenchmarkStrategy?.value || "green";
     const key = `mipGap${strategy[0].toUpperCase()}${strategy.slice(1)}`;
     const value = Number(els.solverMipGap.dataset[key] || 2);
@@ -258,7 +263,7 @@ export function hydrateUI(els, obj = {}) {
 }
 
 // Plan metadata helper
-const WEEKDAY_FMT = new Intl.DateTimeFormat("en-GB", { weekday: "short" });
+const WEEKDAY_FMT = () => new Intl.DateTimeFormat(getUiLocale(), { weekday: "short" });
 
 export function fmtPlanStamp(ts, { withWeekday = false } = {}) {
   if (!ts) return "—";
@@ -269,7 +274,7 @@ export function fmtPlanStamp(ts, { withWeekday = false } = {}) {
   const H = String(date.getHours()).padStart(2, "0");
   const M = String(date.getMinutes()).padStart(2, "0");
   const stamp = `${d}/${m} ${H}:${M}`;
-  return withWeekday ? `${WEEKDAY_FMT.format(date)} ${stamp}` : stamp;
+  return withWeekday ? `${WEEKDAY_FMT().format(date)} ${stamp}` : stamp;
 }
 
 /**
@@ -287,16 +292,16 @@ export function updatePlanMeta(els, tsStart, tsEnd) {
 
 // Summary helper
 export function updatePlanStrategyUI(els, strategy = els.strategy?.value) {
-  if (els.planStrategySelect && strategy) els.planStrategySelect.value = strategy;
   if (!els.planStrategy) return;
   const isGreen = strategy === "green";
   const isWinter = strategy === "winter";
+  const isSelfSufficiency = strategy === "self_sufficiency";
   const isCalculating = els.planStrategy.dataset.calculating === "true";
-  const label = isWinter ? "Winter mode" : isGreen ? "Green" : "Trade";
+  const label = isSelfSufficiency ? "Self-Sufficiency" : isWinter ? "Winter mode" : isGreen ? "Green" : "Trade";
   els.planStrategy.textContent = isCalculating ? `${label} calculating…` : "";
   els.planStrategy.hidden = !isCalculating;
   els.planStrategy.classList.toggle("financial-positive", isGreen);
-  els.planStrategy.classList.toggle("financial-negative", !isGreen && !isWinter);
+  els.planStrategy.classList.toggle("financial-negative", !isGreen && !isWinter && !isSelfSufficiency);
   els.planStrategy.setAttribute("aria-busy", String(isCalculating));
 }
 
@@ -504,12 +509,16 @@ export function updateMonthlyBatteryCalibrationUI(els, calibration) {
   const formatDateTime = (timestamp) => {
     if (timestamp == null) return null;
     if (!Number.isFinite(Number(timestamp))) return null;
-    return new Intl.DateTimeFormat(undefined, {
+    return new Intl.DateTimeFormat(getUiLocale(), {
       weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
     }).format(new Date(Number(timestamp)));
   };
   const scheduledAt = formatDateTime(calibration?.scheduledAtMs);
   const searchAt = formatDateTime(calibration?.searchAtMs);
+  const searchDate = calibration?.searchAtMs == null || !Number.isFinite(Number(calibration.searchAtMs))
+    ? null
+    : new Intl.DateTimeFormat(getUiLocale(), { weekday: 'short', day: 'numeric', month: 'short' })
+      .format(new Date(Number(calibration.searchAtMs)));
   const deadline = formatDateTime(calibration?.deadlineMs);
   let message;
   let planMessage;
@@ -538,7 +547,7 @@ export function updateMonthlyBatteryCalibrationUI(els, calibration) {
           ? 'Automatic calibration is due and will start after the current manual battery hold.'
           : 'Automatic calibration is enabled and will schedule the first full charge from the current forecast.';
       planMessage = searchAt && Number(calibration?.searchAtMs) > Date.now()
-        ? `Search starts ${searchAt}${deadline ? `; target completion ${deadline}` : ''}.`
+        ? `Search starts ${searchDate}${deadline ? `; target completion ${deadline}` : ''}.`
         : calibration?.searchAtMs != null
           ? 'Due; waiting for the current manual battery hold to finish.'
           : 'Enabled; first full charge will be scheduled from the current forecast.';
@@ -651,7 +660,7 @@ function formatCentsPerKWh(v) {
 
 function formatCostEuro(v) {
   const n = toFinite(v);
-  return n === null ? "—" : new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR" }).format(n / 100);
+  return n === null ? "—" : new Intl.NumberFormat(getUiLocale(), { style: "currency", currency: "EUR" }).format(n / 100);
 }
 
 function setFinancialValue(element, cents) {

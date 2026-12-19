@@ -217,14 +217,16 @@ export async function getSolverInputs(): Promise<{
   settings: Settings;
   evState?: EvLiveState;
 }> {
-  let [settings, loadedData] = await Promise.all([loadSettings(), loadData()]);
+  const [initialSettings, loadedData] = await Promise.all([loadSettings(), loadData()]);
+  let settings = initialSettings;
   const startMs = getQuarterStart(new Date(), settings.stepSize_m);
 
   // Read the live EV state before normalizing schedule entries: pruning overdue departures and
   // converting departed trips both depend on an up-to-date plug state (persisted as evLastState).
   const evState = await readEvStateFromHa(settings);
 
-  let { data, changed } = normalizePersistedData(loadedData, evState, startMs);
+  const { data: normalizedData, changed } = normalizePersistedData(loadedData, evState, startMs);
+  let data = normalizedData;
   if (changed) await saveData(data);
 
   const monthlyCalibration = getMonthlyCalibrationWindow(data.lastFullSocAt, startMs);

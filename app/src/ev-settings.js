@@ -1,5 +1,6 @@
 import { fetchEvChargingStatus, fetchHaEntityState, setEvCharging, setTrackedEvChargerState, setTrackedEvSocPercent, setEvPreheat } from "./api/api.js";
 import { getPlugStatus, isPlugConnectedAndLocked } from "./plug-status.js";
+import { getUiLocale } from "./i18n.js?v=20261218-header-nl-copy-v2";
 
 const SENSOR_IND_BASE = "mt-1 block text-xs";
 const SENSOR_IND_NEUTRAL = `${SENSOR_IND_BASE} text-slate-500 dark:text-slate-400`;
@@ -159,9 +160,24 @@ function showSensorValue(els, field, state, requestedEntityId, { render = true }
     if (render) renderEvSensorStatus(els);
     return;
   }
-  indicator.textContent = stale
-    ? `Current value: ${formatSensorValue(value, unit)} · last known; HA: ${actualValue}`
-    : `Current value: ${formatSensorValue(value, unit)}`;
+  if (field.kind === "plug") {
+    indicator.replaceChildren(document.createTextNode("Current value: "));
+    const displayedValue = document.createElement("span");
+    displayedValue.dataset.i18nSkip = "";
+    displayedValue.textContent = formatSensorValue(value, unit);
+    indicator.append(displayedValue);
+    if (stale) {
+      indicator.append(document.createTextNode(" · last known; HA: "));
+      const currentValue = document.createElement("span");
+      currentValue.dataset.i18nSkip = "";
+      currentValue.textContent = actualValue;
+      indicator.append(currentValue);
+    }
+  } else {
+    indicator.textContent = stale
+      ? `Current value: ${formatSensorValue(value, unit)} · last known; HA: ${actualValue}`
+      : `Current value: ${formatSensorValue(value, unit)}`;
+  }
   indicator.className = stale ? SENSOR_IND_NEUTRAL : SENSOR_IND_SUCCESS;
   indicator.dataset.haState = actualValue;
   indicator.dataset.haDisplayState = value;
@@ -455,7 +471,7 @@ export function renderEvSensorStatus(els) {
       && (els.evTabChargingValue.dataset.confirmedCharging === "true" || els.evTabChargingValue.dataset.confirmedCharging === "false");
     els.evTabChargeEvent.classList.toggle("hidden", !confirmedCharging || !Number.isFinite(confirmedAt));
     els.evTabChargeEvent.textContent = confirmedCharging && Number.isFinite(confirmedAt)
-      ? `Charging ${els.evTabChargingValue.dataset.confirmedCharging === "true" ? "started" : "ended"} (${new Date(confirmedAt).toLocaleDateString("nl-NL")}, ${new Date(confirmedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })})`
+      ? `${els.evTabChargingValue.dataset.confirmedCharging === "true" ? "Charging started" : "Charging ended"} (${new Date(confirmedAt).toLocaleDateString(getUiLocale())}, ${new Date(confirmedAt).toLocaleTimeString(getUiLocale(), { hour: "2-digit", minute: "2-digit" })})`
       : "";
   }
   if (els.evTabChargingOverride) {
@@ -464,7 +480,7 @@ export function renderEvSensorStatus(els) {
       && Number.isFinite(untilMs) && untilMs > Date.now();
     els.evTabChargingOverride.classList.toggle("hidden", !overrideActive);
     els.evTabChargingOverride.textContent = overrideActive
-      ? `Manual override until ${new Date(untilMs).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+      ? `Manual override until ${new Date(untilMs).toLocaleTimeString(getUiLocale(), { hour: "2-digit", minute: "2-digit" })}`
       : "";
   }
 

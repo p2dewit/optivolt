@@ -109,14 +109,14 @@ describe('buildEvConfig — availability windows', () => {
 describe('buildEvConfig — targets', () => {
   it('adds a clamped target for a departure with a SoC', () => {
     const ev = buildEvConfig(base, [entry('departure', T14, 80)], pluggedIn, NOW_MS, T);
-    // 8 slots × 920 Wh = 7360; achievable = min(48000, 37360, 60000) = 37360 at slot 7.
-    expect(ev.targets).toEqual([{ slot: 7, soc_Wh: 37360 }]);
+    // 8 slots × 1840 Wh = 14720; achievable = min(48000, 44720, 60000) = 44720 at slot 7.
+    expect(ev.targets).toEqual([{ slot: 7, soc_Wh: 44720 }]);
   });
 
   it('adds a standalone target without ending availability', () => {
     const ev = buildEvConfig(base, [entry('target', T14, 80)], pluggedIn, NOW_MS, T);
     expect(ev.availabilityWindows[0].endSlot).toBe(T);
-    expect(ev.targets).toEqual([{ slot: 7, soc_Wh: 37360 }]);
+    expect(ev.targets).toEqual([{ slot: 7, soc_Wh: 44720 }]);
   });
 
   it('clamps a target deadline that falls after a departure', () => {
@@ -129,10 +129,10 @@ describe('buildEvConfig — targets', () => {
   it('keeps a departure target and a standalone target as two entries', () => {
     const entries = [entry('departure', T14, 80), entry('target', T13, 55)];
     const ev = buildEvConfig(base, entries, pluggedIn, NOW_MS, T);
-    // standalone 55% by 13:00 (4 slots): min(33000, 30000+3680) = 33000 at slot 3; departure at slot 7.
+    // standalone 55% by 13:00 (4 slots): min(33000, 30000+7360) = 33000 at slot 3; departure at slot 7.
     expect(ev.targets).toEqual([
       { slot: 3, soc_Wh: 33000 },
-      { slot: 7, soc_Wh: 37360 },
+      { slot: 7, soc_Wh: 44720 },
     ]);
   });
 
@@ -163,9 +163,9 @@ describe('buildEvConfig — trips', () => {
 
   it('derives a departure target of usage + buffer', () => {
     // usage 60% + buffer 20% = 80% (48 000 Wh), clamped to what 8 slots can charge:
-    // 30 000 + 8 × 920 = 37 360 Wh, pinned at the slot before departure.
+    // 30 000 + 8 × 1840 = 44 720 Wh, pinned at the slot before departure.
     const ev = buildEvConfig(base, [trip(T14, T16, 60)], pluggedIn, NOW_MS, T);
-    expect(ev.targets).toEqual([{ slot: 7, soc_Wh: 37360 }]);
+    expect(ev.targets).toEqual([{ slot: 7, soc_Wh: 44720 }]);
   });
 
   it('caps the derived target at 100%', () => {
@@ -181,9 +181,9 @@ describe('buildEvConfig — trips', () => {
   });
 
   it('clamps the drop to the maximum SoC reachable by departure (keeps the LP feasible)', () => {
-    // 10% initial (6 000 Wh) + 4 slots × 920 Wh = 9 680 Wh max at departure < 50% usage (30 000).
+    // 10% initial (6 000 Wh) + 4 slots × 1840 Wh = 13 360 Wh max at departure < 50% usage (30 000).
     const ev = buildEvConfig(base, [trip(T13, T16, 50)], { pluggedIn: true, soc_percent: 10 }, NOW_MS, T);
-    expect(ev.availabilityWindows[1].drop_Wh).toBe(9680);
+    expect(ev.availabilityWindows[1].drop_Wh).toBe(13360);
   });
 
   it('keeps a post-trip target even below the pre-trip SoC (no fixed floor after a drop)', () => {
@@ -197,7 +197,7 @@ describe('buildEvConfig — trips', () => {
   it('drops only the departure when the arrival lies beyond the horizon', () => {
     const ev = buildEvConfig(base, [trip(T14, '2030-01-01T00:00:00Z', 60)], pluggedIn, NOW_MS, T);
     expect(ev.availabilityWindows).toEqual([{ startSlot: 0, endSlot: 8, resetSoc_Wh: 30000 }]);
-    expect(ev.targets).toEqual([{ slot: 7, soc_Wh: 37360 }]); // 60 + 20 → 80%, achievability-clamped
+    expect(ev.targets).toEqual([{ slot: 7, soc_Wh: 44720 }]); // 60 + 20 → 80%, achievability-clamped
   });
 
   it('merges back-to-back trips into one away interval with the summed drop', () => {
@@ -240,7 +240,7 @@ describe('buildEvConfig — overdue entries', () => {
     const past = entry('departure', '2024-01-01T09:00:00Z', 80);
     const ev = buildEvConfig(base, [past], pluggedIn, NOW_MS, T);
     expect(ev.availabilityWindows).toEqual([{ startSlot: 0, endSlot: 1, resetSoc_Wh: 30000 }]);
-    expect(ev.targets).toEqual([{ slot: 0, soc_Wh: 30920 }]); // one slot of charging above 50%
+    expect(ev.targets).toEqual([{ slot: 0, soc_Wh: 31840 }]); // one two-phase charging slot above 50%
   });
 
   it('treats an overdue arrival as arriving at the next slot while away', () => {

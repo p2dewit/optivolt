@@ -1,6 +1,7 @@
-import { fmtKwh } from '../chart-tooltip.js';
+import { fmtKwh } from '../chart-tooltip.js?v=20261218-header-nl-copy-v2';
 import { getPriceStripColor, toRGBA, SOLUTION_COLORS } from './colors.js';
-import { fmtHHMM } from './core.js';
+import { fmtHHMM } from './core.js?v=20261218-header-nl-copy-v2';
+import { t } from '../i18n.js?v=20261218-header-nl-copy-v2';
 
 export const BUY_PRICE_STRIP_HEIGHT = 7;
 export const BUY_PRICE_STRIP_GAP = 4;
@@ -32,7 +33,7 @@ export function makeRebalancingPlugin(startIdx, endIdx) {
       ctx.fillStyle = 'rgba(14, 165, 233, 0.70)';
       ctx.font = '500 11px system-ui, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('Rebalancing', (x0 + x1) / 2, chartArea.bottom - 8);
+      ctx.fillText(t('Rebalancing'), (x0 + x1) / 2, chartArea.bottom - 8);
       ctx.restore();
     }
   };

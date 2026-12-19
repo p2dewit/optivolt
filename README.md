@@ -1,3 +1,5 @@
+<p align="center"><img src="app/brand/optivolt-mark.png" alt="OptiVolt logo" width="96"></p>
+
 # OptiVolt 🔋
 
 ## Changes in this fork — OptiVolt DESS
@@ -16,13 +18,13 @@ The Settings tab's **SOLVER** section lets you turn multi-threading on or off an
 
 The **Optimizer** tab is the main overview for planning and operating the home battery. It brings the selected strategy, measured energy flows, the optimized schedule, run controls, and supporting charts together on one page.
 
-![OptiVolt Optimizer tab overview with Strategy, Day Actuals, Optimized Plan, Settings, and charts](docs/images/optimizer-tab-overview.png)
+![OptiVolt Optimizer tab overview in dark mode, showing State of Charge, Strategy, Day Actuals, Optimized Plan, settings, charts, and schedule table](docs/images/optimizer-tab-overview.png)
 
-*Overview of the optimizer tab of Optivolt v2.0*
+*Overview of the OptiVolt v3.2 optimizer tab in dark mode.*
 
 ### Strategy and power-flow plans
 
-- **Strategy:** choose Trade, Green, or Winter mode. Winter mode uses the configured horizon for prices and load, up to seven days, and includes temperature-sensitive heat-pump use in its load forecast. See [Winter mode](#winter-mode) below for details.
+- **Strategy:** choose Trade, Green, Winter mode, or Self-Sufficiency. Winter mode uses the configured horizon for prices and load, up to seven days, and includes temperature-sensitive heat-pump use in its load forecast. See the strategy descriptions under [Prices, strategies, and returns](#prices-strategies-and-returns) below for details.
 - **Day Actuals:** review the selected day's realized power flows, with date navigation and chart controls for the time resolution and optional revenue line. The four summary tiles show Revenue, Import Cost, Export Revenue, and Battery Wear Cost. Today can include the planned remainder of the day; past dates show the selected day's stored results.
 - **Optimized Plan:** inspect the calculated power-flow schedule. Choose a 15-minute or hourly view, select the planning horizon, and optionally show the cumulative revenue line. Its summary tiles use the same four measures as Day Actuals.
 
@@ -36,15 +38,24 @@ Battery SoC, Energy Prices (including DA and 2DA reliability indicators), and Pr
 
 *The Schedule Table shows forecast and power-flow details for each time slot.*
 
+### EV tab
+
+The EV tab brings charging targets and recurring schedules together with charging-flow, battery SoC, and charging-schedule views. The vehicle registration plate in the screenshot is obscured.
+
+![OptiVolt EV tab with vehicle status, charging controls, forecasts, and schedule](docs/images/ev-tab-overview.png)
+
+*EV tab overview with charging status, recurring targets, and forecast charts.*
+
 ### Prices, strategies, and returns
 
 - **Price sources:** Choose **Victron VRM** to use DESS prices, or **API** to use current prices pushed from Home Assistant and the configured Price Forecast URL. If the HA push is late or missing, OptiVolt fills uncovered published Dutch day-ahead slots from ENTSO-E (when `EPEXPREDICTOR_ENTSOE_API_KEY` is configured) or Energy-Charts. The fallback fills gaps only; existing pushed prices remain authoritative, and the same OptiVolt tariff settings are applied. It does not confuse published prices with EpexPredictor's predicted forecast. In API mode the optimizer does not fetch prices from VRM.
 - **All-in tariffs:** Energy tax, import surcharge, selling costs, VAT, and a net-metering option are applied centrally to HA/API prices and price forecasts. The base price series are retained so that tariff changes can be reapplied without double counting. Tariff settings use €/kWh; price series use cents/kWh.
 - **Import:** `(base price + import surcharge + energy tax) × VAT factor`. **Export:** `(base price − selling costs + any energy tax under net metering) × VAT factor`, with amounts converted to the same unit. This is the implemented calculation; enter values that match your own contract.
 - **New API prices refresh the plan:** saving the settings triggers a new calculation. This automatic recalculation does not write a plan to Victron.
-- **Forecasts from HTTP(S) or a local `file:` source:** the configured forecast feed can extend the horizon beyond known prices. Actual prices remain authoritative. `scripts/fetch_epexprediction.py` can fetch the EPEX forecast directly from EpexPredictor and atomically refresh the local forecast file for an external scheduler.
+- **Forecasts from HTTP(S) or a local `file:` source:** the configured forecast feed can extend the horizon beyond known prices. Actual prices remain authoritative. `scripts/fetch_epexprediction.py` can fetch the EPEX forecast directly from EpexPredictor and atomically refresh the local forecast file for an external scheduler. Configure the EpexPredictor IP address in **Settings → PRICES**. The scheduled script reads `DATA_DIR/settings.json` (or `OPTIVOLT_SETTINGS_PATH` when set); `EPEX_PREDICTOR_URL` remains available as a fallback for older scheduler setups.
 - **Trade and Green:** Trade optimizes projected financial return. Green shares Winter's horizon-wide cost optimization and PV-first household supply, with no fixed price percentile or overnight SoC target. It can export battery energy only when the sale price clears its cheapest later replacement cost, and surplus PV only when the sale price beats the value of storing it for later use. Both decisions account for battery efficiency, wear, and the configured Green profit margin. Otherwise surplus PV is curtailed.
 - **Winter mode:** minimizes total grid-import cost across the configured price and load forecast horizon, including temperature-sensitive heat-pump demand. The optimizer chooses the most cost-effective slots to charge the battery for later household demand, accounting for battery efficiency and wear; it does not use a fixed cheap-price percentile. Grid export is disabled completely, and surplus PV is curtailed when it cannot be stored. **Extra horizon (days)** controls the forecast horizon (up to seven days); at 0, the standard day-ahead horizon is used. Up to six hours of missing data at the end of the horizon is accepted.
+- **Self-Sufficiency:** minimizes the amount of forecast electricity imported from the grid over the configured horizon, regardless of time-varying prices. Solar and stored battery energy are prioritized for household and EV demand, while the configured minimum battery SoC remains in effect. Battery-to-grid export is disabled. The optimizer does not intentionally charge the battery from the grid because conversion losses would increase total imports.
 - **Net returns in the energy chart:** an optional cumulative line showing export revenue minus import costs and calculated battery wear, with euro amounts in the tooltip. This is a planning result, not measured or billed revenue.
 
 ### Live block guard for charging and discharging

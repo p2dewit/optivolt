@@ -5,12 +5,18 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>Optivolt</title>
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="OptiVolt" />
+  <link rel="icon" type="image/png" sizes="32x32" href="./brand/pwa/optivolt-favicon.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./brand/pwa/optivolt-apple-touch-icon.png" />
+  <link rel="manifest" href="./manifest.webmanifest" />
 
   <!-- Fonts (self-hosted; see app/vendor/README.md) -->
   <link rel="stylesheet" href="./vendor/fonts/fonts.css">
 
   <!-- Page styles (hand-written plain CSS; see the cascade note at the top of styles.css) -->
-  <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./styles.css?v=20261219-soc-desktop-alignment-v2">
 
   <!--
     Tailwind, built ahead of time from ../tailwind.config.js (which also holds the
@@ -39,7 +45,7 @@
     <div class="relative mx-auto w-full max-w-7xl px-4 py-2 sm:py-3 flex items-center justify-between">
       <h1 class="flex items-center text-2xl font-bold tracking-tight shrink-0">
         <img src="./brand/optivolt-mark.png" alt="" width="34" height="34" class="h-[34px] w-[34px] shrink-0 object-contain" />
-        <span>Optivolt <span id="app-version" class="text-xs font-normal text-slate-400 dark:text-slate-500" style="position: relative; top: -0.5em;" aria-label="Version 3.2">3.2</span></span>
+        <span>Opti<span class="font-bold" style="color: #009fe3;">V</span>olt <span id="app-version" class="text-xs font-normal text-slate-400 dark:text-slate-500" style="position: relative; top: -0.5em;" aria-label="Version 3.2">3.2</span></span>
       </h1>
       <div class="flex items-center gap-2">
         <nav role="tablist" class="sm:absolute sm:left-1/2 sm:-translate-x-1/2">
@@ -109,23 +115,106 @@
   <!-- Main -->
   <main id="panel-optimizer" role="tabpanel" aria-labelledby="tab-optimizer"
     class="mx-auto w-full max-w-7xl px-4 py-8 grid gap-6 lg:grid-cols-3">
-    <!-- Strategy — full width -->
+    <!-- Current battery and EV state, independent of the forecast charts. -->
     <section class="lg:col-span-3 min-w-0">
+      <div class="card">
+        <div class="mb-3 flex items-center justify-between">
+          <h3 class="sidebar-label">STATE OF CHARGE</h3>
+        </div>
+        <div class="soc-overview-grid">
+          <div class="soc-overview-item">
+            <div class="soc-overview-heading">
+              <button id="soc-overview-battery-open" type="button" class="soc-overview-icon soc-overview-icon-battery" aria-label="Open battery state of charge chart" aria-haspopup="dialog" aria-controls="soc-chart-dialog">
+                <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="5.5" y="8" width="9" height="18" rx="2" />
+                  <rect x="17.5" y="8" width="9" height="18" rx="2" />
+                  <path d="M8.5 8V5.5h3V8m9 0V5.5h3V8M8 16h4m8 0h4" />
+                  <path d="M9 12h2m8 0h2m-12 8h2m8 0h2" />
+                </svg>
+              </button>
+              <span id="soc-overview-battery-value" class="soc-overview-value">—</span>
+              <span id="soc-overview-battery-label" class="sr-only">Home battery state of charge</span>
+            </div>
+            <div id="soc-overview-battery-meter" class="soc-overview-track" role="meter" aria-labelledby="soc-overview-battery-label" aria-valuemin="0" aria-valuemax="100">
+              <span id="soc-overview-battery-fill" class="soc-overview-fill soc-overview-fill-battery"></span>
+            </div>
+          </div>
+          <div class="soc-overview-item">
+            <div class="soc-overview-heading">
+              <button id="soc-overview-ev-open" type="button" class="soc-overview-icon soc-overview-icon-ev" aria-label="Open EV state of charge chart" aria-haspopup="dialog" aria-controls="soc-chart-dialog">
+                <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="m6 18 2.2-6.2A3 3 0 0 1 11 9.8h10a3 3 0 0 1 2.8 2L26 18" />
+                  <path d="M4.5 18h23v6a2 2 0 0 1-2 2h-19a2 2 0 0 1-2-2v-6Zm3.5 0h16M8 26v2m16-2v2" />
+                  <circle cx="9" cy="22" r="1" fill="currentColor" stroke="none" />
+                  <circle cx="23" cy="22" r="1" fill="currentColor" stroke="none" />
+                  <path d="m18 11-3 5h3l-2 4 5-6h-3l2-3Z" fill="currentColor" stroke="none" />
+                </svg>
+              </button>
+              <span id="soc-overview-ev-value" class="soc-overview-value">—</span>
+              <span id="soc-overview-ev-label" class="sr-only">Electric vehicle battery state of charge</span>
+            </div>
+            <div id="soc-overview-ev-meter" class="soc-overview-track" role="meter" aria-labelledby="soc-overview-ev-label" aria-valuemin="0" aria-valuemax="100">
+              <span id="soc-overview-ev-fill" class="soc-overview-fill soc-overview-fill-ev"></span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Strategy — full width -->
+    <section class="strategy-section lg:col-span-3 min-w-0">
       <div class="card">
         <div class="mb-3 flex items-center justify-between">
           <h3 class="sidebar-label">STRATEGY</h3>
         </div>
-        <div class="plan-result-grid grid grid-cols-4 gap-2">
-          <div class="total-plan-cost-tile plan-strategy-tile">
-            <div class="plan-strategy-main">
-              <select id="plan-strategy-select" class="form-select" aria-label="Strategy">
-                <option value="aggressive">Trade</option>
-                <option value="green">Green</option>
-                <option value="winter">Winter mode</option>
-              </select>
+        <div class="plan-strategy-main">
+              <div id="plan-strategy-choices" class="plan-strategy-choices" role="group" aria-label="Choose strategy">
+                <button type="button" class="plan-strategy-choice" data-plan-strategy-choice="aggressive" aria-pressed="false" aria-describedby="strategy-tooltip-aggressive">
+                  <span class="plan-strategy-mark" data-strategy="aggressive" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M5 7h14m0 0-3-3m3 3-3 3M19 17H5m0 0 3-3m-3 3 3 3" />
+                      <path d="M8 11v2m4-4v6m4-4v2" />
+                    </svg>
+                  </span>
+                  <span class="plan-strategy-name">Trade</span>
+                  <span class="plan-strategy-tooltip" id="strategy-tooltip-aggressive" role="tooltip">Targets strong forecast returns<br>through smart imports, exports,<br>and battery use.</span>
+                </button>
+                <button type="button" class="plan-strategy-choice" data-plan-strategy-choice="green" aria-pressed="false" aria-describedby="strategy-tooltip-green">
+                  <span class="plan-strategy-mark" data-strategy="green" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                      <circle cx="6.5" cy="6.5" r="2.2" />
+                      <path d="M6.5 1.8v1.1M6.5 10.1v1.1M1.8 6.5h1.1m7.2 0h1.1M3.2 3.2l.8.8m5 5 .8.8" />
+                      <path d="M20.5 4.5c-6.2.1-10.2 2.4-10.2 7a4.4 4.4 0 0 0 4.4 4.4c4.3 0 5.7-5 5.8-11.4Z" />
+                      <path d="M6.5 21c1.7-3.8 4.2-6.2 8.3-8.8" />
+                    </svg>
+                  </span>
+                  <span class="plan-strategy-name">Green</span>
+                  <span class="plan-strategy-tooltip" id="strategy-tooltip-green" role="tooltip">Prioritizes solar and battery<br>self-consumption; charging and<br>exports must pay off.</span>
+                </button>
+                <button type="button" class="plan-strategy-choice" data-plan-strategy-choice="winter" aria-pressed="false" aria-describedby="strategy-tooltip-winter">
+                  <span class="plan-strategy-mark" data-strategy="winter" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M12 2.5v19M3.8 7.25l16.4 9.5M3.8 16.75l16.4-9.5" />
+                      <path d="m9.5 4.2 2.5 2.5 2.5-2.5M9.5 19.8l2.5-2.5 2.5 2.5M4.3 10.4l3.4-.9-.9-3.4M20.3 13.6l-3.4.9.9 3.4M4.3 13.6l3.4.9-.9 3.4M20.3 10.4l-3.4-.9.9-3.4" />
+                    </svg>
+                  </span>
+                  <span class="plan-strategy-name">Winter mode</span>
+                  <span class="plan-strategy-tooltip" id="strategy-tooltip-winter" role="tooltip">Charges in the cheapest slots to<br>cover later demand while reducing<br>grid-import costs, without export.</span>
+                </button>
+                <button type="button" class="plan-strategy-choice" data-plan-strategy-choice="self_sufficiency" aria-pressed="false" aria-describedby="strategy-tooltip-self_sufficiency">
+                  <span class="plan-strategy-mark" data-strategy="self_sufficiency" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M4 19.5h16M6.5 16.5a7.5 7.5 0 1 1 11 0" />
+                      <path d="m12 12-4.8 3.2M8 16.5h8" />
+                      <circle cx="12" cy="12" r="1" fill="currentColor" stroke="none" />
+                      <path d="M12 5.2v1.1M6.8 7.3l.8.8m9.6-.8-.8.8" />
+                    </svg>
+                  </span>
+                  <span class="plan-strategy-name">Self-Sufficiency</span>
+                  <span class="plan-strategy-tooltip" id="strategy-tooltip-self_sufficiency" role="tooltip">Minimizes grid imports by using<br>solar and stored battery energy<br>for household and EV demand.</span>
+                </button>
+              </div>
               <div id="plan-strategy-value" class="plan-strategy-calculating" hidden aria-live="polite"></div>
-            </div>
-          </div>
         </div>
       </div>
     </section>
@@ -433,14 +522,14 @@
                 <span class="forecast-accuracy-value">—</span>
                 <span class="forecast-accuracy-label">DA reliability · 30d</span>
               </div>
-              <span class="forecast-accuracy-worst">Worst day error: —</span>
+              <span class="forecast-accuracy-worst">Max. error: —</span>
             </div>
             <div id="forecast-accuracy-2da" class="forecast-accuracy" role="status" aria-live="polite">
               <div class="forecast-accuracy-main">
                 <span class="forecast-accuracy-value">—</span>
                 <span class="forecast-accuracy-label">2DA reliability · 30d</span>
               </div>
-              <span class="forecast-accuracy-worst">Worst day error: —</span>
+              <span class="forecast-accuracy-worst">Max. error: —</span>
             </div>
           </div>
         </div>
@@ -753,6 +842,7 @@
       <!-- Load History Comparison Chart -->
       <section class="card">
         <h2 class="mb-3 sidebar-label">Load Prediction Accuracy</h2>
+        <p id="load-accuracy-coverage" class="mb-2 hidden text-xs text-slate-500 dark:text-slate-400" aria-live="polite"></p>
         <div class="h-56 w-full chart-wrap" data-chart-empty="Run a forecast to see results">
           <canvas id="load-accuracy-chart" class="h-full w-full"></canvas>
         </div>
@@ -858,6 +948,12 @@
           </div>
 
           <div id="system-settings-body" class="grid grid-cols-2 gap-3">
+            <label class="col-span-2 text-sm">Language
+              <select id="app-language" class="form-select" aria-label="Language preference">
+                <option value="en" data-i18n-skip>English</option>
+                <option value="nl" data-i18n-skip>Nederlands</option>
+              </select>
+            </label>
             <label class="text-sm">Battery capacity (Wh)
               <input id="cap" type="number" class="form-input" data-settings-input />
             </label>
@@ -984,6 +1080,10 @@
             <label class="text-sm">Sell cost/kWh (excl. VAT)
               <input id="price-sell-cost" type="number" min="0" step="0.00001" value="0.00000" class="form-input" data-settings-input />
             </label>
+            <label class="text-sm col-span-2">EpexPredictor IP address
+              <input id="epex-predictor-ip" type="text" inputmode="decimal" autocomplete="off" placeholder="Enter the EpexPredictor IP address" class="form-input" data-settings-input data-no-autosolve />
+            </label>
+            <p class="col-span-2 -mt-2 text-xs text-slate-500 dark:text-slate-400">Used by the scheduled EPEX fetcher to request prices from EpexPredictor on port 8000. Leave empty only if EPEX_PREDICTOR_URL is configured separately.</p>
             <label class="toggle mt-2">
               <input id="net-metering" type="checkbox" data-settings-input>
               <span class="toggle-knob"></span>
@@ -1026,6 +1126,7 @@
               <option value="aggressive">Trade</option>
               <option value="green">Green</option>
               <option value="winter">Winter mode</option>
+              <option value="self_sufficiency">Self-Sufficiency</option>
             </select>
           </label>
           <div id="trade-settings" class="mt-4">
@@ -1045,6 +1146,10 @@
           <div id="winter-settings" class="mt-4 hidden">
             <h2 class="sidebar-label mb-3">WINTER MODE</h2>
             <p class="text-xs text-slate-500 dark:text-slate-400">Winter mode uses the configured price and load forecast horizon to minimize total grid-import cost. It charges the battery in the most cost-effective slots to cover later demand, accounting for battery efficiency and wear. It never exports to the grid; surplus PV is curtailed when the battery cannot store it.</p>
+          </div>
+          <div id="self-sufficiency-settings" class="mt-4 hidden">
+            <h2 class="sidebar-label mb-3">SELF-SUFFICIENCY</h2>
+            <p class="text-xs text-slate-500 dark:text-slate-400">Self-Sufficiency minimizes forecast grid imports across the configured horizon. It prioritizes solar and stored battery energy for household and EV demand, respects the configured minimum SoC, and does not discharge the battery to export. The forecast horizon still applies.</p>
           </div>
         </section>
 
@@ -1296,7 +1401,7 @@
               </label>
             </div>
             <div class="border-t border-slate-200 pt-3 dark:border-white/10">
-              <p class="text-xs text-slate-500 dark:text-slate-400">MIP-gap values are saved separately for Trade, Green, and Winter mode. Normal plan calculations use the active strategy's value; Find optimum uses the selected strategy's value.</p>
+              <p class="text-xs text-slate-500 dark:text-slate-400">MIP-gap values are saved separately for Trade, Green, Winter mode, and Self-Sufficiency. Normal plan calculations use the active strategy's value; Find optimum uses the selected strategy's value.</p>
             </div>
             <div class="grid grid-cols-2 gap-3">
               <label class="block text-sm">Find optimum strategy
@@ -1304,6 +1409,7 @@
                   <option value="aggressive">Trade</option>
                   <option value="green">Green</option>
                   <option value="winter">Winter mode</option>
+                  <option value="self_sufficiency">Self-Sufficiency</option>
                 </select>
                 <span class="mt-1 block text-xs text-slate-500 dark:text-slate-400">Selects the strategy to benchmark and the MIP-gap value shown beside it.</span>
               </label>
@@ -1681,6 +1787,35 @@
     Built with native HiGHS + Chart.js + Tailwind. Changes run instantly.
   </footer>
 
+  <dialog id="strategy-confirm-dialog" class="strategy-confirm-dialog" aria-labelledby="strategy-confirm-title">
+    <div class="strategy-confirm-shell">
+      <h2 id="strategy-confirm-title" class="strategy-confirm-title">Confirm strategy change</h2>
+      <div class="strategy-confirm-content">
+        <div class="strategy-confirm-identity">
+          <div id="strategy-confirm-icon" class="strategy-confirm-icon" aria-hidden="true"></div>
+          <div id="strategy-confirm-name" class="strategy-confirm-name"></div>
+        </div>
+        <p id="strategy-confirm-description" class="strategy-confirm-description"></p>
+      </div>
+      <div class="strategy-confirm-actions">
+        <button id="strategy-confirm-cancel" type="button" class="strategy-confirm-button strategy-confirm-cancel">Cancel</button>
+        <button id="strategy-confirm-ok" type="button" class="strategy-confirm-button strategy-confirm-ok">OK</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="soc-chart-dialog" class="soc-chart-dialog" aria-labelledby="soc-chart-dialog-title">
+    <div class="soc-chart-dialog-shell">
+      <header class="soc-chart-dialog-header">
+        <h2 id="soc-chart-dialog-title" class="soc-chart-dialog-title" data-i18n-skip>Battery SoC</h2>
+        <button id="soc-chart-dialog-close" type="button" class="soc-chart-dialog-close" aria-label="Close">×</button>
+      </header>
+      <div class="soc-chart-dialog-chart">
+        <canvas id="soc-chart-dialog-canvas" aria-label="State of charge history and plan"></canvas>
+      </div>
+    </div>
+  </dialog>
+
   <!-- Placeholder shown over a chart that has not been drawn yet. Cloned into
        every [data-chart-empty] wrapper by app/src/chart-empty.js. -->
   <template id="chart-empty-template">
@@ -1701,7 +1836,7 @@
   </template>
 
   <!-- App -->
-  <script type="module" src="./main.js?v=20261216-ev-per-phase-v1"></script>
+  <script type="module" src="./main.js?v=20261219-soc-chart-title-v1"></script>
   <script type="module" src="./src/theme.js"></script>
 
 </body>

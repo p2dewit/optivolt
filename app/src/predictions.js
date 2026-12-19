@@ -6,14 +6,16 @@
 
 import {
   fetchStoredData,
+  fetchPredictionAccuracy,
   runPvForecast,
   runCombinedForecast,
-} from './api/api.js';
+} from './api/api.js?v=20261218-persist-accuracy-v1';
 import {
   applyAdjustmentsToForecastSeries,
   futureForecastSeries,
 } from './predictions/forecast-series.js';
-import { renderLoadAccuracyChart, renderPvAccuracyChart } from './predictions/accuracy-charts.js';
+import { renderLoadAccuracyChart, renderPvAccuracyChart } from './predictions/accuracy-charts.js?v=20261218-header-nl-copy-v2';
+import { t } from './i18n.js?v=20261218-header-nl-copy-v2';
 import {
   hydratePredictionForm,
   savePredictionFormToServer,
@@ -53,11 +55,25 @@ export async function initPredictionsTab() {
   await hydratePredictionForm();
   await forecastChart.loadAdjustments();
   await reloadStoredForecasts();
+  await reloadStoredAccuracy();
   wirePredictionForm({
     onForecastAll,
     onPvForecast,
   });
   forecastChart.wireAdjustmentPopover();
+}
+
+async function reloadStoredAccuracy() {
+  try {
+    const snapshot = await fetchPredictionAccuracy();
+    if (snapshot?.load) {
+      renderLoadAccuracyChart(snapshot.load.recent);
+      updateLoadAccuracyCoverage(snapshot.load.accuracyCoverage);
+    }
+    if (snapshot?.pv) renderPvAccuracyChart(snapshot.pv.recent);
+  } catch (err) {
+    console.error('Failed to load stored prediction accuracy:', err);
+  }
 }
 
 function refreshAdjustedForecastsFromRaw() {
@@ -135,6 +151,7 @@ function updateForecastUI(type, result) {
     lastLoadForecast = result.forecast ?? null;
     lastLoadComponents = Array.isArray(result.components) ? result.components : [];
     renderLoadAccuracyChart(result.recent);
+    updateLoadAccuracyCoverage(result.accuracyCoverage);
   } else {
     lastPvForecastRaw = result.rawForecast ?? result.forecast ?? null;
     lastPvForecast = result.forecast ?? null;
@@ -144,6 +161,24 @@ function updateForecastUI(type, result) {
   forecastChart.render();
   updateMetrics(type, result);
   updateStatus(type, `${label} forecast updated`);
+}
+
+function updateLoadAccuracyCoverage(coverage) {
+  const note = document.getElementById('load-accuracy-coverage');
+  if (!note) return;
+  const total = Number(coverage?.totalCount) || 0;
+  const available = Number(coverage?.availableCount) || 0;
+  if (!total || available === total) {
+    note.textContent = '';
+    note.classList.add('hidden');
+    return;
+  }
+  if (available === 0) {
+    note.textContent = t('No recent measurements from any load predictor are available.');
+  } else {
+    note.textContent = `${t('Accuracy coverage')}: ${available}/${total} ${t('predictor sources available')}; ${total - available} ${t('have no recent measurements')}.`;
+  }
+  note.classList.remove('hidden');
 }
 
 function updateStatus(prefix, msg, isError = false) {

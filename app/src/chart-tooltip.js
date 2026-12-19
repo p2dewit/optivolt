@@ -1,3 +1,5 @@
+import { getUiLocale, t } from './i18n.js?v=20261219-soc-chart-popup-v1';
+
 /**
  * Shared tooltip system for all OptiVolt charts.
  *
@@ -119,7 +121,7 @@ export function ttDivider() {
 
 /** Renders a buy/sell price footer row. Pass only buyVal to show a single "Buy price" badge. */
 export function ttPrices(buyVal, sellVal = null) {
-  const label = sellVal != null ? "Buy / Sell" : "Buy price";
+  const label = sellVal != null ? t("Buy / Sell") : t("Buy price");
   const badges = sellVal != null
     ? `<span class="ov-tt-badge ov-tt-buy">${buyVal}</span><span class="ov-tt-badge ov-tt-sell">${sellVal}</span>`
     : `<span class="ov-tt-badge ov-tt-buy">${buyVal}</span>`;
@@ -214,9 +216,11 @@ export function createTooltipHandler({ renderContent }) {
 // ---------------------------------------------------------------------------
 
 export function fmtKwh(v) {
-  if (v >= 10) return v.toFixed(1);
-  if (v >= 1)  return v.toFixed(2);
-  return v.toFixed(3);
+  const fractionDigits = v >= 10 ? 1 : v >= 1 ? 2 : 3;
+  return new Intl.NumberFormat(getUiLocale(), {
+    minimumFractionDigits: fractionDigits,
+    maximumFractionDigits: fractionDigits,
+  }).format(v);
 }
 
 // ---------------------------------------------------------------------------

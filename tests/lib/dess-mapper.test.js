@@ -180,16 +180,16 @@ describe('mapRowsToDessV2', () => {
     };
   }
 
-  it('charges from grid when importCost <= gridChargeTp', () => {
-    // Row 0: establish gridChargeTp = 15 (g2b flow at price 15)
-    // Row 1: test slot with ic = 10 (<= 15) should charge
+  it('does not request grid charging in a slot where the plan has no grid-to-battery flow', () => {
+    // Row 0 establishes gridChargeTp = 15. Row 1 is cheaper but has no planned g2b flow,
+    // so the DESS mapper must preserve that plan instead of using the segment threshold alone.
     const rows = [
       makeRow({ g2b: 100, ic: 15 }),
       makeRow({ ic: 10, ec: 5 }),
     ];
     const { perSlot } = mapRowsToDessV2(rows, cfg);
-    expect(perSlot[1].strategy).toBe(Strategy.proBattery);
-    expect(perSlot[1].restrictions).toBe(Restrictions.batteryToGrid);
+    expect(perSlot[1].strategy).toBe(Strategy.selfConsumption);
+    expect(perSlot[1].restrictions).toBe(Restrictions.both);
   });
 
   it('applies +5% SoC boost when charging and grid import is saturated', () => {
@@ -373,9 +373,9 @@ describe('mapRowsToDessV2', () => {
       makeRow({ ic: 30, soc_percent: 50 }),
     ];
     const { perSlot } = mapRowsToDessV2(rows, cfg);
-    // Row 3 is in segment 2 with gridChargeTp=50, ic=30 <= 50 -> charge
-    expect(perSlot[3].strategy).toBe(Strategy.proBattery);
-    expect(perSlot[3].restrictions).toBe(Restrictions.batteryToGrid);
+    // Row 3 is in segment 2 with gridChargeTp=50, but the optimized row schedules no g2b flow.
+    expect(perSlot[3].strategy).toBe(Strategy.selfConsumption);
+    expect(perSlot[3].restrictions).toBe(Restrictions.both);
   });
 
   it('returns diagnostics including pvExportTippingPoint', () => {

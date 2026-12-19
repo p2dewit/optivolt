@@ -8,8 +8,8 @@ const router = express.Router();
 router.post('/benchmark', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const strategy = req.body?.strategy;
-    if (strategy !== undefined && strategy !== 'aggressive' && strategy !== 'green' && strategy !== 'winter') {
-      throw new HttpError(400, 'strategy must be aggressive, green, or winter');
+    if (strategy !== undefined && !['aggressive', 'green', 'winter', 'self_sufficiency'].includes(strategy)) {
+      throw new HttpError(400, 'strategy must be aggressive, green, winter, or self_sufficiency');
     }
     res.status(202).json(await startSolverBenchmark(strategy));
   } catch (error) {

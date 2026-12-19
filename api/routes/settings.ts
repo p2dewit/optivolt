@@ -96,8 +96,10 @@ router.post('/', async (req: Request, res: Response, next: NextFunction) => {
 
     let forecastsRefreshed = false;
     const effectiveHorizonChanged = getEffectiveHorizonDays(savedSettings) !== getEffectiveHorizonDays(prevSettings);
-    const winterActivated = savedSettings.strategy === 'winter' && prevSettings.strategy !== 'winter';
-    if (effectiveHorizonChanged || winterActivated) {
+    const usesExtendedForecastHorizon = (strategy: string) => ['green', 'winter', 'self_sufficiency'].includes(strategy);
+    const extendedHorizonStrategyActivated = usesExtendedForecastHorizon(savedSettings.strategy)
+      && !usesExtendedForecastHorizon(prevSettings.strategy);
+    if (effectiveHorizonChanged || extendedHorizonStrategyActivated) {
       forecastsRefreshed = await refreshForecastsForNewHorizon(savedSettings);
       try {
         await refreshPriceForecastAndPersist();

@@ -130,6 +130,28 @@ describe('runForecast (summed predictors)', () => {
     expect(result.metrics.n).toBeGreaterThan(0);
   });
 
+  it('keeps accuracy points from available predictors when another predictor has no recent measurements', async () => {
+    const nowHour = Math.floor(NOW.getTime() / HOUR_MS) * HOUR_MS;
+    const staleHeatPump = [];
+    for (let k = 8 * 24; k <= 14 * 24; k++) {
+      staleHeatPump.push({ start: nowHour - k * HOUR_MS, change: 50 });
+    }
+    fetchHaStats.mockResolvedValue({
+      'sensor.base': makeHourlyHistory(100, 14),
+      'sensor.heatpump': staleHeatPump,
+    });
+
+    const result = await runForecast({
+      predictors: [basePredictor, heatPumpPredictor],
+      ...haConfig,
+    });
+
+    expect(result.accuracyCoverage).toEqual({ availableCount: 1, totalCount: 2 });
+    expect(result.recent.length).toBeGreaterThan(0);
+    expect(result.recent.every(point => point.actual === 100 && point.predicted === 100)).toBe(true);
+    expect(result.metrics.mae).toBe(0);
+  });
+
   it('fetches history sized to the largest lookback among historical predictors', async () => {
     fetchHaStats.mockResolvedValue({
       'sensor.base': makeHourlyHistory(100),

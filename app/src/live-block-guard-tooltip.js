@@ -1,6 +1,8 @@
+import { getUiLocale, t } from './i18n.js?v=20261218-header-nl-copy-v2';
+
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const time = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' });
-const kw = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
+const time = { format: value => new Intl.DateTimeFormat(getUiLocale(), { hour: '2-digit', minute: '2-digit' }).format(value) };
+const kw = { format: value => new Intl.NumberFormat(getUiLocale(), { maximumFractionDigits: 2 }).format(value) };
 const finite = value => typeof value === 'number' && Number.isFinite(value);
 
 function svgElement(tag, attributes, label) {
@@ -21,33 +23,33 @@ export function renderGuardBlockPreview(host, status) {
     && finite(slot.chargePower_W) && slot.chargePower_W >= 0
     && finite(slot.dischargePower_W) && slot.dischargePower_W >= 0) : [];
   heading.textContent = preview?.recognized
-    ? `${preview.isFuture ? 'Future' : 'Recognized'} ${preview.direction === 'charge' ? 'charging' : 'discharging'} block`
-    : 'No block recognized';
+    ? t(`${preview.isFuture ? 'Future' : 'Recognized'} ${preview.direction === 'charge' ? 'charging' : 'discharging'} block`)
+    : t('No block recognized');
   host.append(heading);
   if (!slots.length) {
     const empty = document.createElement('p');
-    empty.textContent = 'No current slot data available.';
+    empty.textContent = t('No current slot data available.');
     host.append(empty);
     return;
   }
   const note = document.createElement('p');
   note.className = 'guard-block-note';
-  note.textContent = preview.basis === 'soc-taper-region'
+  note.textContent = t(preview.basis === 'soc-taper-region'
     ? `Lower-power block recognized at ${preview.direction === 'charge' ? 'high' : 'low'} SoC (${preview.taperThreshold_percent}%). This is a taper assumption, not a BMS measurement.`
     : preview.recognized ? 'Consecutive slots in the same direction, including lower-power slots.'
-      : 'These slots do not form a qualifying block from the active slot.';
+      : 'These slots do not form a qualifying block from the active slot.');
   if (preview.isFuture) {
     const first = slots.find(slot => slot.index === preview.startIndex);
     const last = slots.find(slot => slot.index === preview.endIndex);
     const timing = first && last ? `${time.format(first.startMs)}–${time.format(last.endMs)}. ` : '';
-    note.textContent = timing + 'Preview only: targets are not adjusted before this block starts. '
+    note.textContent = t(timing + 'Preview only: targets are not adjusted before this block starts. '
       + (preview.basis === 'soc-taper-region'
         ? `Lower-power recognition uses the planned SoC at the start of this block (${Math.round(preview.recognitionSoc_percent)}%), not a live BMS measurement.`
-        : 'Consecutive planned slots in the same direction.');
+        : 'Consecutive planned slots in the same direction.'));
   }
   host.append(note);
   const maxPower = Math.max(1, ...slots.flatMap(slot => [slot.chargePower_W, slot.dischargePower_W]));
-  const svg = svgElement('svg', { viewBox: '0 0 380 214', role: 'img', 'aria-label': 'Planned battery power per schedule slot. Charging above zero, discharging below zero.' });
+  const svg = svgElement('svg', { viewBox: '0 0 380 214', role: 'img', 'aria-label': t('Planned battery power per schedule slot. Charging above zero, discharging below zero.') });
   const baseline = 92, scale = 60 / maxPower, start = 52, stride = 78, width = 42;
   svg.append(svgElement('line', { x1: 43, y1: baseline, x2: 372, y2: baseline, class: 'guard-block-axis' }));
   svg.append(svgElement('text', { x: 2, y: 29, class: 'guard-block-scale' }, `+${kw.format(maxPower / 1000)}`));
@@ -64,7 +66,7 @@ export function renderGuardBlockPreview(host, status) {
         width, height, rx: 2,
         class: slot.inBlock ? `guard-block-${direction}` : 'guard-block-outside',
       });
-      rect.append(svgElement('title', {}, `${time.format(slot.startMs)}–${time.format(slot.endMs)}: ${direction} ${kw.format(power / 1000)} kW`));
+      rect.append(svgElement('title', {}, `${time.format(slot.startMs)}–${time.format(slot.endMs)}: ${t(direction === 'charge' ? 'charging' : 'discharging')} ${kw.format(power / 1000)} kW`));
       svg.append(rect);
     }
     const charge = slot.chargePower_W, discharge = slot.dischargePower_W;
@@ -73,12 +75,12 @@ export function renderGuardBlockPreview(host, status) {
       : charge > 0 ? `+${kw.format(charge / 1000)}` : discharge > 0 ? `−${kw.format(discharge / 1000)}` : '0';
     svg.append(svgElement('text', { x: x + width / 2, y: 180, 'text-anchor': 'middle', class: 'guard-block-label' }, time.format(slot.startMs)));
     svg.append(svgElement('text', { x: x + width / 2, y: 194, 'text-anchor': 'middle', class: 'guard-block-label' }, `${value} kW`));
-    svg.append(svgElement('text', { x: x + width / 2, y: 208, 'text-anchor': 'middle', class: 'guard-block-scale' }, slot.active ? 'Current slot' : `Slot ${slot.index + 1}`));
+    svg.append(svgElement('text', { x: x + width / 2, y: 208, 'text-anchor': 'middle', class: 'guard-block-scale' }, t(slot.active ? 'Current slot' : `Slot ${slot.index + 1}`)));
   });
   host.append(svg);
   const legend = document.createElement('p');
   legend.className = 'guard-block-note';
-  legend.textContent = 'Blue: charging · Orange: discharging · Grey: outside block. Bar heights show planned power, not live measurements.';
+  legend.textContent = t('Blue: charging · Orange: discharging · Grey: outside block. Bar heights show planned power, not live measurements.');
   host.append(legend);
   if (preview.recognized && !preview.isFuture) {
     const written = finite(status?.writtenTarget_percent);
@@ -89,22 +91,22 @@ export function renderGuardBlockPreview(host, status) {
       const label = written ? 'Applied SoC target' : status.adjustmentDue === false
         ? 'Estimated next SoC target' : 'Proposed SoC target';
       const value = document.createElement('strong');
-      value.textContent = `${label}: ${Math.round(target)}%`;
+      value.textContent = `${t(label)}: ${Math.round(target)}%`;
       targetLine.append(value);
       const current = finite(status.activeTarget_percent) ? status.activeTarget_percent : status.plannedTarget_percent;
       if (!written && finite(current)) {
         const action = target < current ? 'Lower' : target > current ? 'Raise' : 'Keep';
-        targetLine.append(document.createTextNode(` — ${action} from ${Math.round(current)}% to ${Math.round(target)}%.`));
+        targetLine.append(document.createTextNode(t(` — ${action} from ${Math.round(current)}% to ${Math.round(target)}%.`)));
       }
       if (!written && status.adjustmentDue === false) {
-        targetLine.append(document.createTextNode(' Estimate only; recalculated before any adjustment.'));
+        targetLine.append(document.createTextNode(t(' Estimate only; recalculated before any adjustment.')));
       }
       host.append(targetLine);
     }
   }
   const detail = document.createElement('p');
   detail.className = 'guard-block-detail';
-  detail.textContent = status?.reason || '';
+  detail.textContent = status?.reason ? t(status.reason) : '';
   host.append(detail);
 }
 

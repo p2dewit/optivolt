@@ -104,10 +104,10 @@ describe('extended horizon — full pipeline with real HiGHS solve', () => {
     expect(cfg.ev.targets).toEqual([{ slot: 283, soc_Wh: 48000 }]);
 
     // Solve with the production option selector (EV binaries, no rebalance →
-    // the tight gap). No duration assertion here: fake timers are active, so
+    // the configured default gap). No duration assertion here: fake timers are active, so
     // performance.now() would not measure anything real anyway.
     const solveOptions = selectSolveOptions(cfg);
-    expect(solveOptions).toEqual({ mip_rel_gap: 0.005, mip_abs_gap: 0.01, time_limit: 30 });
+    expect(solveOptions).toEqual({ mip_rel_gap: 0.02, time_limit: 30 });
 
     const highs = await highsFactory({});
     const lp = buildLP(cfg);

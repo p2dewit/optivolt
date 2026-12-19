@@ -68,6 +68,7 @@
   "buyCost_eur_per_kWh": 0,
   "sellCost_eur_per_kWh": 0,
   "vat_percent": 0,
+  "epexPredictorIp": "",
   "netMetering": false,
   "showPricesInclVat": true,
   "includeEnergyTaxInDayTotals": false,
@@ -90,6 +91,7 @@
   "solverMipGapPercentByStrategy": {
     "aggressive": 2.0,
     "green": 2.0,
-    "winter": 2.0
+    "winter": 2.0,
+    "self_sufficiency": 2.0
   }
 }

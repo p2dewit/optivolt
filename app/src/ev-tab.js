@@ -1,12 +1,13 @@
-import { SOLUTION_COLORS, toRGBA, drawEvPowerChart, drawEvSocChartTab } from "./charts.js?v=20261216-ev-per-phase-v1";
-import { formatKWh, updateStackedBarContainer } from "./state.js";
+import { SOLUTION_COLORS, toRGBA, drawEvPowerChart, drawEvSocChartTab } from "./charts.js?v=20261218-header-nl-copy-v2";
+import { formatKWh, updateStackedBarContainer } from "./state.js?v=20261218-header-nl-copy-v2";
 import { resolvePlanView } from "./plan-view.js";
 import { getPlan } from "./plan-store.js";
 import { mountViewToggles, subscribeViewToggles } from "./view-toggles.js";
 import { rowIndexAtOrAfter } from "./utils.js";
-import { getEvDisplayedSocPercent, renderEvSensorStatus } from "./ev-settings.js";
+import { getEvDisplayedSocPercent, renderEvSensorStatus } from "./ev-settings.js?v=20261218-header-nl-copy-v2";
 import { displayPriceRows, displayPriceSummary, priceDisplayMultiplier } from "./price-display.js?v=20261215-prices-vat-v1";
 import { evCurrentPerPhase } from "./ev-current.js?v=20261216-ev-per-phase-v1";
+import { getUiLocale } from "./i18n.js?v=20261218-header-nl-copy-v2";
 
 // The non-plan inputs of the last render (elements, step size, EV settings);
 // the plan itself is re-read from the store on replay.
@@ -141,7 +142,7 @@ function renderEvPanel({ els, rows, summary, stepSize_m, ev }) {
   }, 0);
   if (els.evChartGridCost) {
     els.evChartGridCost.textContent = rows.length
-      ? new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR' }).format(gridCostCents / 100)
+      ? new Intl.NumberFormat(getUiLocale(), { style: 'currency', currency: 'EUR' }).format(gridCostCents / 100)
       : '—';
   }
   if (els.evChartGridRate) {
@@ -217,8 +218,8 @@ function renderEvTable(evRows, tableEl, stepSize_m = 15, evSettings = {}) {
 
   const h = Math.max(0.000001, stepSize_m / 60);
 
-  const fmtDate = new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "2-digit" });
-  const fmtTime = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
+  const fmtDate = new Intl.DateTimeFormat(getUiLocale(), { day: "2-digit", month: "2-digit" });
+  const fmtTime = new Intl.DateTimeFormat(getUiLocale(), { hour: "2-digit", minute: "2-digit" });
 
   const fmtRowTime = (ts) => {
     const dt = new Date(ts);

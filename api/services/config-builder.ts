@@ -68,7 +68,7 @@ export function buildSolverConfigFromSettings(
   // stored in full regardless), so without this the plan would keep running to
   // the end of whatever stale data happens to be persisted.
   const dayAheadEndMs = new Date(getForecastTimeRange(nowMs, 0).endIso).getTime();
-  const usesCostOptimizedHorizon = settings.strategy === 'winter' || settings.strategy === 'green';
+  const usesCostOptimizedHorizon = settings.strategy === 'winter' || settings.strategy === 'green' || settings.strategy === 'self_sufficiency';
   const configuredEndMs = usesCostOptimizedHorizon
     ? effectiveHorizonDays > 0
       ? getWinterHorizonEndMs(nowMs, effectiveHorizonDays)
@@ -88,7 +88,7 @@ export function buildSolverConfigFromSettings(
       .map(([name]) => name);
     if (missing.length) {
       throw new HttpError(422,
-        `Green and Winter modes need load and price forecasts covering the configured horizon; up to six hours of missing data at the end is accepted. Missing coverage: ${missing.join(', ')}. Refresh the forecasts and check the configured feeds.`,
+        `Green, Winter mode, and Self-Sufficiency need load and price forecasts covering the configured horizon; up to six hours of missing data at the end is accepted. Missing coverage: ${missing.join(', ')}. Refresh the forecasts and check the configured feeds.`,
         { details: { requiredEnd: new Date(configuredEndMs).toISOString(), missing } },
       );
     }

@@ -10,7 +10,7 @@ export function initSolverBenchmark() {
   const strategySelect = document.getElementById('solver-benchmark-strategy');
   if (!button || !status || !results || !strategySelect) return;
 
-  const strategyLabel = (strategy) => ({ aggressive: 'Trade', green: 'Green', winter: 'Winter mode' }[strategy] ?? 'Green');
+  const strategyLabel = (strategy) => ({ aggressive: 'Trade', green: 'Green', winter: 'Winter mode', self_sufficiency: 'Self-Sufficiency' }[strategy] ?? 'Green');
 
   button.addEventListener('click', async () => {
     const strategy = strategySelect.value;

@@ -41,6 +41,26 @@ describe('buildLP', () => {
     expect(lp).toContain('0 <= grid_to_battery_0 <= 2500');
   });
 
+  it('minimizes grid-import energy independently of prices in Self-Sufficiency mode', () => {
+    const lp = buildLP({
+      ...mockData,
+      strategy: 'self_sufficiency',
+      importPrice: [1, 10, 100, 25, 50],
+      exportPrice: [5, 10, 15, 20, 25],
+      batteryCost_cent_per_kWh: 8,
+      terminalSocValuation: 'max',
+    });
+
+    const objective = lp.split('Subject To')[0];
+    expect(objective).toContain('0.00025 grid_to_load_0');
+    expect(objective).toContain('0.00025 grid_to_load_2');
+    expect(objective).toContain('0.00025 grid_to_battery_0');
+    expect(objective).not.toContain('battery_to_grid_0');
+    expect(lp).toContain('0 <= battery_to_grid_0 <= 0');
+    expect(lp).toContain('0 <= pv_curtail_0 <= 1000');
+    expect(objective).not.toContain('soc_4');
+  });
+
   it('allows battery and PV exports only when their economic floors are met', () => {
     const lp = buildLP({
       ...mockData,
@@ -313,10 +333,17 @@ describe('buildLP — EV charging (MILP)', () => {
   });
 
   it('raises the cap to an explicit target that exceeds it', () => {
-    // Cap 60% (36 000 Wh) but a 48 000 Wh target at slot 3: the target wins for the whole chain,
-    // since ev_soc can never come back down below it.
+    // Cap 60% (36 000 Wh) but a 48 000 Wh target at slot 3: the target wins for the whole chain.
+    // One minimum-power increment is allowed above the target so the final charging slot remains
+    // feasible when the charger cannot taper to the exact remaining energy.
     const lp = buildLP({ ...base, ev: { ...evCfg, evMaxSoc_percent: 60 } });
-    for (let t = 0; t < T; t++) expect(lp).toContain(`0 <= ev_soc_${t} <= 48000`);
+    for (let t = 0; t < T; t++) {
+      const match = lp.match(new RegExp(`0 <= ev_soc_${t} <= ([^\\n]+)`));
+      expect(match).not.toBeNull();
+      const ceiling = Number(match[1]);
+      expect(ceiling).toBeGreaterThanOrEqual(48000);
+      expect(ceiling).toBeLessThan(49000);
+    }
   });
 
   it('raises the cap to an anchor SoC that already exceeds it', () => {

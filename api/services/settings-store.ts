@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { isIP } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { resolveDataDir, readJson, writeJson } from './json-store.ts';
 import { bumpSolverInputsVersion } from './solver-inputs-version.ts';
@@ -62,7 +63,7 @@ const BOOLEAN_FIELDS: (keyof Settings)[] = [
 ];
 
 const STRING_FIELDS: (keyof Settings)[] = [
-  'haUrl', 'haToken', 'evSocSensor', 'evPlugSensor', 'evCarLockedEntity', 'evChargeSwitch', 'evAcOutPowerL1Sensor', 'evAcOutPowerL2Sensor',
+  'haUrl', 'haToken', 'epexPredictorIp', 'evSocSensor', 'evPlugSensor', 'evCarLockedEntity', 'evChargeSwitch', 'evAcOutPowerL1Sensor', 'evAcOutPowerL2Sensor',
   'evVolkswagenChargingStatusSensor', 'evGridLostAlarmSensor', 'evRangeSensor', 'evChargingPowerSensor', 'evGxPowerSensor', 'evTotalChargedSensor', 'evLastChargeSensor', 'evClimateEntity', 'evOutsideTemperatureSensor', 'evRangeTemperatureSensor1', 'evRangeTemperatureSensor2', 'evWindowHeatingEntity', 'evPicture',
 ];
 
@@ -114,7 +115,7 @@ function validateSettings(s: Settings): Settings {
   delete removedGreenSettings.greenSellPricePercentile_percent;
   delete removedGreenSettings.greenGridImportPenalty_cents_per_kWh;
   s.solverMipGapPercentByStrategy = Object.assign(
-    { aggressive: 2, green: 2, winter: 2 },
+    { aggressive: 2, green: 2, winter: 2, self_sufficiency: 2 },
     s.solverMipGapPercentByStrategy ?? {},
   );
   for (const field of NUMERIC_FIELDS) {
@@ -158,6 +159,10 @@ function validateSettings(s: Settings): Settings {
     }
   }
   s.evClimateEntity = s.evClimateEntity.trim();
+  s.epexPredictorIp = s.epexPredictorIp.trim();
+  if (s.epexPredictorIp && !isIP(s.epexPredictorIp)) {
+    throw new SettingsValidationError('Invalid setting: epexPredictorIp must be a valid IP address');
+  }
   if (s.evChargeSwitch && !/^switch\.[a-z0-9_]+$/.test(s.evChargeSwitch)) {
     throw new SettingsValidationError('Invalid setting: evChargeSwitch must be a Home Assistant switch entity ID (switch.*)');
   }
@@ -219,13 +224,13 @@ function validateSettings(s: Settings): Settings {
     throw new SettingsValidationError('Invalid setting: liveBlockGuardMode must be off, monitor, or automatic');
   }
 
-  if (s.strategy !== 'aggressive' && s.strategy !== 'green' && s.strategy !== 'winter') {
-    throw new SettingsValidationError('Invalid setting: strategy must be aggressive, green, or winter');
+  if (!['aggressive', 'green', 'winter', 'self_sufficiency'].includes(s.strategy)) {
+    throw new SettingsValidationError('Invalid setting: strategy must be aggressive, green, winter, or self_sufficiency');
   }
-  if (s.solverBenchmarkStrategy !== 'aggressive' && s.solverBenchmarkStrategy !== 'green' && s.solverBenchmarkStrategy !== 'winter') {
-    throw new SettingsValidationError('Invalid setting: solverBenchmarkStrategy must be aggressive, green, or winter');
+  if (!['aggressive', 'green', 'winter', 'self_sufficiency'].includes(s.solverBenchmarkStrategy)) {
+    throw new SettingsValidationError('Invalid setting: solverBenchmarkStrategy must be aggressive, green, winter, or self_sufficiency');
   }
-  for (const strategy of ['aggressive', 'green', 'winter'] as const) {
+  for (const strategy of ['aggressive', 'green', 'winter', 'self_sufficiency'] as const) {
     const gap = s.solverMipGapPercentByStrategy?.[strategy];
     if (!Number.isFinite(gap) || gap < 0 || gap > 100) {
       throw new SettingsValidationError(`Invalid setting: solverMipGapPercentByStrategy.${strategy} must be between 0 and 100`);

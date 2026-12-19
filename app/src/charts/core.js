@@ -1,5 +1,6 @@
 /* global Chart */
 import { dim } from './colors.js';
+import { getUiLocale } from '../i18n.js?v=20261218-header-nl-copy-v2';
 
 export function fmtHHMM(dt) {
   const HH = String(dt.getHours()).padStart(2, "0");
@@ -10,13 +11,11 @@ export function fmtHHMM(dt) {
 // Midnight ticks name the day that is starting. On a multi-day axis a weekday
 // reads far faster than a numeric date, and the horizon is short enough that
 // the abbreviation is effectively unambiguous.
-const WEEKDAY_FMT = new Intl.DateTimeFormat("en-GB", { weekday: "short" });
-
 function fmtTickHourOrDate(dt) {
   const mins = dt.getMinutes();
   if (mins !== 0) return "";
   const hrs = dt.getHours();
-  if (hrs === 0) return WEEKDAY_FMT.format(dt);
+  if (hrs === 0) return new Intl.DateTimeFormat(getUiLocale(), { weekday: "short" }).format(dt);
   return `${String(hrs).padStart(2, "0")}:00`;
 }
 

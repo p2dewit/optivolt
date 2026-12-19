@@ -1,5 +1,6 @@
-import { SOLUTION_COLORS } from "./charts.js";
+import { SOLUTION_COLORS } from "./charts.js?v=20261218-header-nl-copy-v2";
 import { escapeHtml, rowIndexAtOrAfter } from "./utils.js";
+import { getUiLocale } from "./i18n.js?v=20261218-header-nl-copy-v2";
 
 /**
  * Render the results table and unit label.
@@ -23,8 +24,8 @@ export function renderTable({ rows, cfg, targets, showKwh, showDess = false, reb
   const h = Math.max(0.000001, Number(cfg?.stepSize_m ?? 15) / 60); // hours per slot
   const W2kWh = (x) => (Number(x) || 0) * h / 1000;
 
-  const fmtTime = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
-  const fmtDate = new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "2-digit" });
+  const fmtTime = new Intl.DateTimeFormat(getUiLocale(), { hour: "2-digit", minute: "2-digit" });
+  const fmtDate = new Intl.DateTimeFormat(getUiLocale(), { day: "2-digit", month: "2-digit" });
 
   // First row at/after each departure (plain departures and trip departures alike).
   const departureIdxs = new Set();
@@ -189,7 +190,7 @@ export function renderTable({ rows, cfg, targets, showKwh, showDess = false, reb
     ? (rows[rows.length - 1].timestampMs - rows[0].timestampMs) / 3_600_000
     : 0;
   const useDaySections = spanH > 48;
-  const fmtDay = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "2-digit", month: "short" });
+  const fmtDay = new Intl.DateTimeFormat(getUiLocale(), { weekday: "short", day: "2-digit", month: "short" });
   const dayKeyOf = (ms) => {
     const dt = new Date(ms);
     return `${dt.getFullYear()}-${dt.getMonth() + 1}-${dt.getDate()}`;

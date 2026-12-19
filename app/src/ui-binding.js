@@ -1,4 +1,5 @@
-import { setPlanStrategyCalculating, updatePlanStrategyUI } from "./state.js";
+import { setPlanStrategyCalculating, updatePlanStrategyUI } from "./state.js?v=20261218-header-nl-copy-v2";
+import { t } from "./i18n.js?v=20261218-strategy-confirm-v1";
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -26,6 +27,7 @@ export function getElements() {
     energyTax: $("#price-energy-tax"),
     buyCost: $("#price-buy-cost"),
     sellCost: $("#price-sell-cost"),
+    epexPredictorIp: $("#epex-predictor-ip"),
     vatPercent: $("#price-vat-percent"),
     netMetering: $("#net-metering"),
     showPricesInclVat: $("#show-prices-incl-vat"),
@@ -33,8 +35,27 @@ export function getElements() {
     dailyGridCharges: $("#daily-grid-charges"),
     includeGridCharges: $("#include-grid-charges"),
     strategy: $("#strategy-mode"),
-    planStrategySelect: $("#plan-strategy-select"),
+    planStrategyChoices: $("#plan-strategy-choices"),
     planStrategy: $("#plan-strategy-value"),
+    strategyConfirmDialog: $("#strategy-confirm-dialog"),
+    strategyConfirmTitle: $("#strategy-confirm-title"),
+    strategyConfirmIcon: $("#strategy-confirm-icon"),
+    strategyConfirmName: $("#strategy-confirm-name"),
+    strategyConfirmDescription: $("#strategy-confirm-description"),
+    strategyConfirmOk: $("#strategy-confirm-ok"),
+    strategyConfirmCancel: $("#strategy-confirm-cancel"),
+    socOverviewBatteryValue: $("#soc-overview-battery-value"),
+    socOverviewBatteryOpen: $("#soc-overview-battery-open"),
+    socOverviewBatteryMeter: $("#soc-overview-battery-meter"),
+    socOverviewBatteryFill: $("#soc-overview-battery-fill"),
+    socOverviewEvValue: $("#soc-overview-ev-value"),
+    socOverviewEvOpen: $("#soc-overview-ev-open"),
+    socOverviewEvMeter: $("#soc-overview-ev-meter"),
+    socOverviewEvFill: $("#soc-overview-ev-fill"),
+    socChartDialog: $("#soc-chart-dialog"),
+    socChartDialogTitle: $("#soc-chart-dialog-title"),
+    socChartDialogCanvas: $("#soc-chart-dialog-canvas"),
+    socChartDialogClose: $("#soc-chart-dialog-close"),
     greenExportMargin: $("#green-export-margin"),
     solverMultiThreadingEnabled: $("#solver-multithreading-enabled"),
     solverMaxThreads: $("#solver-max-threads"),
@@ -291,13 +312,40 @@ export function wireGlobalInputs(
     onInput, onSave = onInput, onRun, onTableDisplayChange = onRun, onGuardSettingsChange = () => {}, onPriceDisplayChange = () => {}, updateTerminalCustomUI,
   }
 ) {
+  const strategyDescriptions = {
+    aggressive: "Trade seeks the best financial result across the configured forecast horizon. It compares all-in import and export prices, battery wear, losses, and configured costs. The model may charge from the grid or discharge the battery when this improves the forecast result. It can also export battery energy when the expected revenue justifies the wear and replacement cost. Solar and battery flows are scheduled subject to SoC, power, and device limits.",
+    green: "Green follows horizon-wide cost optimization with solar used for household demand first. It charges or uses stored energy when doing so lowers forecast costs. Battery export is allowed only when revenue clears the cheapest later replacement cost. Surplus solar may be exported only when that beats storing it for later. Both export decisions include battery losses, battery wear, and the configured profit margin. Otherwise, solar surplus is curtailed.",
+    winter: "Winter mode minimizes total grid-import cost across the configured horizon. It uses forecast load and prices to choose the lowest-cost charge slots that can cover later demand. Battery power limits, SoC limits, charging efficiency, and battery wear are included. Battery export and PV export are disabled. Surplus PV is curtailed if it cannot be stored.",
+    self_sufficiency: "Self-Sufficiency minimizes forecast grid imports across the configured horizon regardless of price. It gives solar and stored battery energy priority for household and EV demand and respects minimum and maximum SoC and device power limits. It does not discharge the battery to export. Any surplus PV can still be exported if it cannot be used or stored.",
+  };
+  let pendingStrategy = null;
+  let strategyTrigger = null;
+
+  const closeStrategyDialog = () => {
+    const dialog = els.strategyConfirmDialog;
+    if (dialog?.open && typeof dialog.close === "function") dialog.close();
+    else dialog?.removeAttribute("open");
+    const trigger = strategyTrigger;
+    pendingStrategy = null;
+    strategyTrigger = null;
+    trigger?.focus?.({ preventScroll: true });
+  };
+
+  const applyStrategy = (strategy) => {
+    if (!strategy || !els.strategy || strategy === els.strategy.value) return;
+    els.strategy.value = strategy;
+    els.strategy.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+
   const syncStrategyLabel = (calculating = false) => {
     setPlanStrategyCalculating(els, calculating);
     updatePlanStrategyUI(els);
     const strategy = els.strategy?.value;
+    updatePlanStrategyChoices(els, strategy);
     document.querySelector("#green-settings")?.classList.toggle("hidden", strategy !== "green");
     document.querySelector("#winter-settings")?.classList.toggle("hidden", strategy !== "winter");
     document.querySelector("#trade-settings")?.classList.toggle("hidden", strategy !== "aggressive");
+    document.querySelector("#self-sufficiency-settings")?.classList.toggle("hidden", strategy !== "self_sufficiency");
   };
 
   // Auto-save only settings-owned controls.
@@ -312,13 +360,40 @@ export function wireGlobalInputs(
   }
   els.showPricesInclVat?.addEventListener("change", onPriceDisplayChange);
 
-  if (els.planStrategySelect && els.strategy) els.planStrategySelect.value = els.strategy.value;
   els.strategy?.addEventListener("input", () => syncStrategyLabel(false));
   els.strategy?.addEventListener("change", () => syncStrategyLabel(false));
-  els.planStrategySelect?.addEventListener("change", () => {
-    if (!els.strategy) return;
-    els.strategy.value = els.planStrategySelect.value;
-    els.strategy.dispatchEvent(new Event("change", { bubbles: true }));
+  els.planStrategyChoices?.addEventListener("click", (event) => {
+    const choice = event.target.closest("[data-plan-strategy-choice]");
+    if (!choice || !els.planStrategyChoices.contains(choice) || !els.strategy) return;
+    if (choice.dataset.planStrategyChoice === els.strategy.value) return;
+    const strategy = choice.dataset.planStrategyChoice;
+    const name = choice.querySelector(".plan-strategy-name")?.textContent?.trim() || strategy;
+    const icon = choice.querySelector(".plan-strategy-mark");
+    if (!els.strategyConfirmDialog || !els.strategyConfirmIcon || !els.strategyConfirmDescription || !els.strategyConfirmName) {
+      applyStrategy(strategy);
+      return;
+    }
+
+    pendingStrategy = strategy;
+    strategyTrigger = choice;
+    els.strategyConfirmTitle && (els.strategyConfirmTitle.textContent = t("Confirm strategy change"));
+    els.strategyConfirmIcon.replaceChildren(icon?.cloneNode(true) ?? document.createTextNode(""));
+    els.strategyConfirmName.textContent = t(name);
+    els.strategyConfirmDescription.textContent = t(strategyDescriptions[strategy] ?? "");
+    if (typeof els.strategyConfirmDialog.showModal === "function") els.strategyConfirmDialog.showModal();
+    else els.strategyConfirmDialog.setAttribute("open", "");
+    els.strategyConfirmCancel?.focus?.({ preventScroll: true });
+  });
+
+  els.strategyConfirmOk?.addEventListener("click", () => {
+    const strategy = pendingStrategy;
+    closeStrategyDialog();
+    applyStrategy(strategy);
+  });
+  els.strategyConfirmCancel?.addEventListener("click", closeStrategyDialog);
+  els.strategyConfirmDialog?.addEventListener("cancel", () => {
+    pendingStrategy = null;
+    strategyTrigger = null;
   });
   syncStrategyLabel();
 
@@ -366,6 +441,15 @@ export function wireGlobalInputs(
       els.run?.click();
     }
   });
+}
+
+export function updatePlanStrategyChoices(els, strategy) {
+  if (!els.planStrategyChoices) return;
+  const allowedStrategies = new Set(["aggressive", "green", "winter", "self_sufficiency"]);
+  const selected = allowedStrategies.has(strategy) ? strategy : "aggressive";
+  for (const choice of els.planStrategyChoices.querySelectorAll("[data-plan-strategy-choice]")) {
+    choice.setAttribute("aria-pressed", String(choice.dataset.planStrategyChoice === selected));
+  }
 }
 
 export function wireVrmSettingInput(els, { onRefresh }) {

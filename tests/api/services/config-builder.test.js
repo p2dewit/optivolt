@@ -143,11 +143,12 @@ describe('buildSolverConfigFromSettings — EV config (wiring)', () => {
     expect(cfg.ev).toBeUndefined();
   });
 
-  it('does not add ev when the car is neither present nor expected', () => {
+  it('keeps scheduled EV actions visible when the car is disconnected', () => {
     const { cfg } = buildSolverConfigFromSettings(
       evSettings, makeData(), NOW_MS, { pluggedIn: false, soc_percent: 50 },
     );
-    expect(cfg.ev).toBeUndefined();
+    expect(cfg.ev).toBeDefined();
+    expect(cfg.ev.availabilityWindows).toEqual([{ startSlot: 0, endSlot: cfg.load_W.length, resetSoc_Wh: 30000 }]);
   });
 
   it('wires buildEvConfig in from data.evScheduleEntries when plugged in', () => {
@@ -156,7 +157,7 @@ describe('buildSolverConfigFromSettings — EV config (wiring)', () => {
     );
     expect(cfg.ev).toBeDefined();
     expect(cfg.ev.availabilityWindows).toEqual([{ startSlot: 0, endSlot: 8, resetSoc_Wh: 30000 }]);
-    expect(cfg.ev.targets).toEqual([{ slot: 7, soc_Wh: 37360 }]);
+    expect(cfg.ev.targets).toEqual([{ slot: 7, soc_Wh: 44720 }]);
   });
 
   it('passes evSocValue_cents_per_kWh through to the solver config', () => {

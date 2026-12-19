@@ -40,6 +40,12 @@ function setupController(overrides = {}) {
     prices: document.createElement('canvas'),
     pushToVictron: checkbox(false),
     run: document.createElement('button'),
+    socOverviewBatteryOpen: document.createElement('button'),
+    socOverviewEvOpen: document.createElement('button'),
+    socChartDialog: document.createElement('dialog'),
+    socChartDialogTitle: document.createElement('h2'),
+    socChartDialogCanvas: document.createElement('canvas'),
+    socChartDialogClose: document.createElement('button'),
     soc: document.createElement('canvas'),
     status: document.createElement('div'),
     step: input('30'),
@@ -52,10 +58,13 @@ function setupController(overrides = {}) {
   const services = {
     debounce: vi.fn((fn) => immediateDebounce(fn)),
     drawFlowsBarStackSigned: vi.fn(),
+    drawBatterySocChart: vi.fn(),
+    drawEvSocChartTab: vi.fn(),
     drawLoadPvGrouped: vi.fn(),
     drawPricesStepLines: vi.fn(),
     drawSocChart: vi.fn(),
     fetchLastPlan: vi.fn().mockRejectedValue(new Error('no cached plan')),
+    fetchStoredData: vi.fn().mockResolvedValue({ soc: { value: 73.5 } }),
     renderTable: vi.fn(),
     requestRemoteSolve: vi.fn().mockResolvedValue({
       initialSoc_percent: 42,
@@ -90,6 +99,53 @@ afterEach(() => {
 });
 
 describe('optimizer controller', () => {
+  it('renders current battery and EV SoC in the overview meters', async () => {
+    const { controller, els, services } = setupController();
+    els.socOverviewBatteryValue = document.createElement('span');
+    els.socOverviewBatteryMeter = document.createElement('div');
+    els.socOverviewBatteryFill = document.createElement('span');
+    els.socOverviewEvValue = document.createElement('span');
+    els.socOverviewEvMeter = document.createElement('div');
+    els.socOverviewEvFill = document.createElement('span');
+    els.evSocSensor = input('sensor.e_golf_soc');
+    els.evSocValue = document.createElement('span');
+    els.evSocValue.dataset.haEntityId = 'sensor.e_golf_soc';
+    els.evSocValue.dataset.haState = '41';
+    services.fetchStoredData.mockResolvedValue({ soc: { value: 73.5 } });
+
+    await controller.refreshSocOverview();
+
+    expect(els.socOverviewBatteryValue.textContent).toBe('74%');
+    expect(els.socOverviewBatteryFill.style.width).toBe('73.5%');
+    expect(els.socOverviewBatteryMeter.getAttribute('aria-valuenow')).toBe('74');
+    expect(els.socOverviewEvValue.textContent).toBe('41%');
+    expect(els.socOverviewEvFill.style.width).toBe('41%');
+  });
+
+  it('opens the matching battery-only or EV SoC chart from the SoC icons', async () => {
+    const { controller, els, rows, services } = setupController();
+    await controller.onRun();
+    document.documentElement.lang = 'nl-NL';
+
+    els.socOverviewBatteryOpen.click();
+    expect(els.socChartDialogTitle.textContent).toBe('Batterij SoC');
+    expect(els.socChartDialog.hasAttribute('open')).toBe(true);
+    expect(services.drawBatterySocChart).toHaveBeenCalledWith(els.socChartDialogCanvas, rows, 30);
+    expect(services.drawEvSocChartTab).not.toHaveBeenCalled();
+
+    els.socChartDialogClose.click();
+    expect(els.socChartDialog.hasAttribute('open')).toBe(false);
+
+    els.socOverviewEvOpen.click();
+    expect(els.socChartDialogTitle.textContent).toBe('EV SoC');
+    expect(services.drawEvSocChartTab).toHaveBeenCalledWith(
+      els.socChartDialogCanvas,
+      rows,
+      expect.objectContaining({ currentSocPercent: null }),
+    );
+    document.documentElement.lang = 'en';
+  });
+
   it('persists settings, solves remotely, and renders optimizer outputs', async () => {
     const { controller, els, rebalanceWindow, rows, services, summary } = setupController();
 

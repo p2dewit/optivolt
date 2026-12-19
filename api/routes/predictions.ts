@@ -10,6 +10,7 @@ import {
   updateStoredPredictionAdjustment,
 } from '../services/prediction-adjustment-store.ts';
 import { isAddon } from '../env.ts';
+import { getPredictionAccuracySnapshot, savePredictionAccuracy } from '../services/prediction-accuracy-store.ts';
 import {
   buildPredictionRunConfig,
   executeLoadForecast,
@@ -21,6 +22,22 @@ import {
 } from '../services/prediction-forecast-runner.ts';
 
 const router = express.Router();
+
+async function persistPredictionAccuracy(update: Parameters<typeof savePredictionAccuracy>[0]): Promise<void> {
+  try {
+    await savePredictionAccuracy(update);
+  } catch (error) {
+    console.warn('[predict] accuracy snapshot persistence failed:', error instanceof Error ? error.message : error);
+  }
+}
+
+router.get('/accuracy', async (_req: Request, res: Response, next: NextFunction) => {
+  try {
+    res.json(await getPredictionAccuracySnapshot());
+  } catch (error) {
+    next(toHttpError(error, 500, 'Failed to read prediction accuracy data'));
+  }
+});
 
 router.get('/config', async (_req: Request, res: Response, next: NextFunction) => {
   try {
@@ -125,6 +142,9 @@ router.post('/load/forecast', async (req: Request, res: Response, next: NextFunc
 
     const result = await executeLoadForecast(config, 'load/forecast');
     await persistForecastData({ load: result.forecast });
+    if (config.includeRecent !== false) {
+      await persistPredictionAccuracy({ load: { recent: result.recent, accuracyCoverage: result.accuracyCoverage } });
+    }
     res.json(await withAdjustedForecast(result, 'load'));
   } catch (error) {
     next(toHttpError(error, 500, 'Load forecast failed'));
@@ -139,6 +159,9 @@ router.post('/pv/forecast', async (_req: Request, res: Response, next: NextFunct
 
     const result = await executePvForecast(config, 'pv/forecast');
     await persistForecastData({ pv: result?.forecast });
+    if (config.includeRecent !== false && result) {
+      await persistPredictionAccuracy({ pv: { recent: result.recent } });
+    }
     res.json(await withAdjustedForecast(result, 'pv'));
   } catch (error) {
     next(toHttpError(error, 500, 'PV forecast failed'));
@@ -151,7 +174,14 @@ router.post('/forecast', async (req: Request, res: Response, next: NextFunction)
   try {
     const config = await buildPredictionRunConfig();
     if (req.query.recent === 'false') config.includeRecent = false;
-    res.json(await runCombinedPredictionForecast(config, 'forecast'));
+    const result = await runCombinedPredictionForecast(config, 'forecast');
+    if (config.includeRecent !== false) {
+      await persistPredictionAccuracy({
+        ...(result.load ? { load: { recent: result.load.recent, accuracyCoverage: result.load.accuracyCoverage } } : {}),
+        ...(result.pv ? { pv: { recent: result.pv.recent } } : {}),
+      });
+    }
+    res.json(result);
   } catch (error) {
     next(toHttpError(error, 500, 'Forecast failed'));
   }

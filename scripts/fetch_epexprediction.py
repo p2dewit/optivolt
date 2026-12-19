@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import ipaddress
 import math
 import os
 import tempfile
@@ -13,9 +14,6 @@ from urllib.parse import urlencode, urlsplit, urlunsplit
 from urllib.request import Request, urlopen
 
 
-API_URL = os.environ.get(
-    "EPEX_PREDICTOR_URL", "http://192.168.1.117:8000/prices_short"
-)
 REGION = os.environ.get("EPEX_REGION", "NL")
 HOURS = int(os.environ.get("EPEX_FORECAST_HOURS", "168"))
 OUTPUT_PATH = Path(
@@ -26,8 +24,52 @@ SLOT_SECONDS = 15 * 60
 MINIMUM_SLOTS = 96  # Retain the previous good feed if less than a day is returned.
 
 
+def configured_api_url() -> str:
+    settings_path_value = os.environ.get("OPTIVOLT_SETTINGS_PATH")
+    if settings_path_value:
+        settings_path = Path(settings_path_value).expanduser()
+    elif os.environ.get("DATA_DIR"):
+        settings_path = Path(os.environ["DATA_DIR"]).expanduser() / "settings.json"
+    else:
+        script_path = Path(__file__).resolve()
+        candidates = (
+            script_path.parents[1] / "data" / "settings.json",
+            script_path.parent / "optivolt" / "data" / "settings.json",
+        )
+        settings_path = next((path for path in candidates if path.is_file()), candidates[0])
+
+    configured_ip = ""
+    try:
+        with settings_path.open(encoding="utf-8") as settings_file:
+            settings = json.load(settings_file)
+        if isinstance(settings, dict):
+            configured_ip = str(settings.get("epexPredictorIp", "")).strip()
+    except FileNotFoundError:
+        pass
+
+    if configured_ip:
+        try:
+            address = ipaddress.ip_address(configured_ip)
+        except ValueError as exc:
+            raise ValueError(
+                f"Invalid epexPredictorIp in {settings_path}: expected an IP address"
+            ) from exc
+        host = f"[{address.compressed}]" if address.version == 6 else address.compressed
+        return f"http://{host}:8000/prices_short"
+
+    # Backwards compatibility for installations that still configure a complete
+    # endpoint in the scheduler environment. The Settings value takes precedence.
+    legacy_url = os.environ.get("EPEX_PREDICTOR_URL", "").strip()
+    if legacy_url:
+        return legacy_url
+    raise RuntimeError(
+        f"EpexPredictor IP is not configured. Set it in Settings > PRICES "
+        f"(settings file: {settings_path}) or configure EPEX_PREDICTOR_URL."
+    )
+
+
 def api_url() -> str:
-    parts = urlsplit(API_URL)
+    parts = urlsplit(configured_api_url())
     query = dict(item.split("=", 1) for item in parts.query.split("&") if "=" in item)
     query.update(
         {

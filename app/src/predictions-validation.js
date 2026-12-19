@@ -1,6 +1,6 @@
 /* global Chart */
 import { runValidation, savePredictionConfig } from './api/api.js';
-import { createTooltipHandler, fmtKwh, getChartAnimations, ttHeader, ttRow, ttDivider } from './chart-tooltip.js';
+import { createTooltipHandler, fmtKwh, getChartAnimations, ttHeader, ttRow, ttDivider } from './chart-tooltip.js?v=20261218-header-nl-copy-v2';
 import { dayGroupingLabel } from './predictions/day-grouping.js';
 
 let validationResults = null;

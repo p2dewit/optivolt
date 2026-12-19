@@ -75,6 +75,7 @@ export const deletePredictionAdjustment = (id) => postJson(`/predictions/adjustm
 
 // --- Forecast accuracy ---
 export const fetchForecastAccuracy = () => getJson('/forecast-accuracy');
+export const fetchPredictionAccuracy = () => getJson('/predictions/accuracy', { headers: { 'Cache-Control': 'no-cache' } });
 export const fetchLiveBlockGuardStatus = () => getJson('/live-block-guard');
 export const refreshLiveBlockGuard = () => postJson('/live-block-guard/refresh', {});
 export const updateLiveBlockGuardMonitorPlan = (plan) => postJson('/live-block-guard/monitor-plan', { plan });

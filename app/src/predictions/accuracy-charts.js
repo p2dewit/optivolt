@@ -1,5 +1,6 @@
-import { buildTimeAxisFromTimestamps, getBaseOptions, renderChart } from '../charts.js';
-import { createTooltipHandler, fmtKwh, getChartAnimations, ttHeader, ttRow, ttDivider } from '../chart-tooltip.js';
+import { buildTimeAxisFromTimestamps, getBaseOptions, renderChart } from '../charts.js?v=20261218-header-nl-copy-v2';
+import { createTooltipHandler, fmtKwh, getChartAnimations, ttHeader, ttRow, ttDivider } from '../chart-tooltip.js?v=20261218-header-nl-copy-v2';
+import { getUiLocale } from '../i18n.js?v=20261218-header-nl-copy-v2';
 
 export function renderLoadAccuracyChart(recentData) {
   renderAccuracyCharts(
@@ -69,7 +70,7 @@ function buildDayDividersPlugin(timestamps, dayNetWh, netErrorContainerId) {
           ctx.stroke();
         }
         const midX = (scales.x.getPixelForValue(first) + scales.x.getPixelForValue(last)) / 2;
-        const dayName = new Date(timestamps[first]).toLocaleDateString('en-US', { weekday: 'short' });
+        const dayName = new Date(timestamps[first]).toLocaleDateString(getUiLocale(), { weekday: 'short' });
         ctx.fillText(dayName, midX, chartArea.top + 10);
       }
 
@@ -103,7 +104,17 @@ function buildDayDividersPlugin(timestamps, dayNetWh, netErrorContainerId) {
 function renderAccuracyCharts(overlayCanvasId, diffCanvasId, netErrorContainerId, recentData, options) {
   const overlayCanvas = document.getElementById(overlayCanvasId);
   const diffCanvas = document.getElementById(diffCanvasId);
-  if (!overlayCanvas || !recentData || recentData.length === 0) return;
+  if (!overlayCanvas) return;
+  if (!Array.isArray(recentData) || recentData.length === 0) {
+    clearAccuracyCanvas(overlayCanvas);
+    if (diffCanvas) clearAccuracyCanvas(diffCanvas);
+    const netErrorContainer = netErrorContainerId && document.getElementById(netErrorContainerId);
+    if (netErrorContainer) {
+      netErrorContainer.innerHTML = '';
+      netErrorContainer.classList.add('hidden');
+    }
+    return;
+  }
 
   const sorted = [...recentData].sort((a, b) => a.time - b.time);
   const axis = buildTimeAxisFromTimestamps(sorted.map(d => d.time));
@@ -218,4 +229,13 @@ function renderAccuracyCharts(overlayCanvasId, diffCanvasId, netErrorContainerId
     }),
     plugins: [dayDividersPluginDiff],
   });
+}
+
+function clearAccuracyCanvas(canvas) {
+  canvas._chart?.destroy();
+  canvas._chart = null;
+  const context = canvas.getContext('2d');
+  context?.clearRect(0, 0, canvas.width, canvas.height);
+  const placeholder = canvas.parentElement?.querySelector('.chart-empty');
+  if (placeholder) placeholder.style.display = '';
 }

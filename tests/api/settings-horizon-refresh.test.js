@@ -11,10 +11,11 @@ import {
   runCombinedPredictionForecast,
 } from '../../api/services/prediction-forecast-runner.ts';
 
-const settingsWith = (extendedHorizonDays, dataSources = { load: 'api', pv: 'api', prices: 'vrm', soc: 'mqtt' }) => ({
+const settingsWith = (extendedHorizonDays, dataSources = { load: 'api', pv: 'api', prices: 'vrm', soc: 'mqtt' }, strategy = 'aggressive') => ({
   stepSize_m: 15,
   extendedHorizonDays,
   dataSources,
+  strategy,
 });
 
 /** loadSettings is called twice per POST: before the write, and after it to read back the normalized value. */
@@ -50,6 +51,15 @@ describe('POST /settings — forecast refresh on horizon change', () => {
     expect(res.status).toBe(200);
     expect(runCombinedPredictionForecast).not.toHaveBeenCalled();
     expect(res.body.forecastsRefreshed).toBe(false);
+  });
+
+  it('refreshes forecasts when activating Self-Sufficiency from Trade', async () => {
+    mockLoadSequence(settingsWith(2, undefined, 'aggressive'), settingsWith(2, undefined, 'self_sufficiency'));
+
+    const res = await request(app).post('/settings').send({ strategy: 'self_sufficiency' });
+
+    expect(res.status).toBe(200);
+    expect(runCombinedPredictionForecast).toHaveBeenCalledTimes(1);
   });
 
   it('does not regenerate when neither load nor PV is api-sourced', async () => {

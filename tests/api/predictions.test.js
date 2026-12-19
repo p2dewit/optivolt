@@ -7,12 +7,17 @@ vi.mock('../../api/services/load-prediction-service.ts');
 vi.mock('../../api/services/pv-prediction-service.ts');
 vi.mock('../../api/services/settings-store.ts');
 vi.mock('../../api/services/data-store.ts');
+vi.mock('../../api/services/prediction-accuracy-store.ts', () => ({
+  getPredictionAccuracySnapshot: vi.fn(),
+  savePredictionAccuracy: vi.fn().mockResolvedValue(undefined),
+}));
 
 import { loadPredictionConfig, savePredictionConfig } from '../../api/services/prediction-config-store.ts';
 import { runValidation, runForecast } from '../../api/services/load-prediction-service.ts';
 import { runPvForecast } from '../../api/services/pv-prediction-service.ts';
 import { loadSettings } from '../../api/services/settings-store.ts';
 import { loadData, saveData } from '../../api/services/data-store.ts';
+import { getPredictionAccuracySnapshot, savePredictionAccuracy } from '../../api/services/prediction-accuracy-store.ts';
 
 const mockConfig = {
   sensors: [{ id: 'sensor.grid', name: 'Grid Import', unit: 'kWh' }],
@@ -40,6 +45,23 @@ describe('GET /predictions/config', () => {
     expect(res.status).toBe(200);
     expect(res.body.sensors).toHaveLength(1);
     expect(loadPredictionConfig).toHaveBeenCalled();
+  });
+});
+
+describe('GET /predictions/accuracy', () => {
+  it('returns the saved accuracy chart data without running a forecast', async () => {
+    const snapshot = {
+      load: { recent: [{ time: 1000, actual: 10, predicted: 12 }], updatedAt: '2026-12-18T12:00:00.000Z' },
+      pv: { recent: [{ time: 2000, actual: 20, predicted: 18 }], updatedAt: '2026-12-18T12:00:00.000Z' },
+    };
+    getPredictionAccuracySnapshot.mockResolvedValue(snapshot);
+
+    const res = await request(app).get('/predictions/accuracy');
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual(snapshot);
+    expect(runForecast).not.toHaveBeenCalled();
+    expect(runPvForecast).not.toHaveBeenCalled();
   });
 });
 
@@ -210,6 +232,18 @@ describe('POST /predictions/forecast (combined)', () => {
     expect(res.body.load.forecast.values).toHaveLength(96);
     expect(res.body.load.forecast.step).toBe(15);
     expect(runForecast).toHaveBeenCalled();
+    expect(savePredictionAccuracy).toHaveBeenCalledWith({
+      load: { recent: [], accuracyCoverage: undefined },
+    });
+  });
+
+  it('still returns a completed forecast if accuracy snapshot storage fails', async () => {
+    savePredictionAccuracy.mockRejectedValue(new Error('disk full'));
+
+    const res = await request(app).post('/predictions/forecast').send({});
+
+    expect(res.status).toBe(200);
+    expect(res.body.load.forecast.values).toHaveLength(96);
   });
 
   it('returns load=null when predictors missing (graceful fallback)', async () => {

@@ -1,9 +1,10 @@
 import { fetchDayActuals, fetchDayActualsRange } from './api/api.js';
-import { drawFlowsBarStackSigned } from './charts.js';
+import { drawFlowsBarStackSigned } from './charts.js?v=20261218-header-nl-copy-v2';
 import { aggregateRowsHourly, dailyGridEnergyTotals, resolveFlowsResolution } from './plan-view.js';
 import { mountViewToggles, subscribeViewToggles } from './view-toggles.js';
 import { getPlan, subscribePlan } from './plan-store.js';
 import { displayPriceRows, displayPriceTotals, priceDisplayMultiplier } from './price-display.js?v=20261215-prices-vat-v1';
+import { getUiLocale, t } from './i18n.js?v=20261218-header-nl-copy-v2';
 
 const REVENUE_KEY = 'optivolt:showActualRevenueLine';
 const ACTIVE = 'rounded-full px-2.5 py-1 text-xs font-medium bg-white text-ink shadow-sm dark:bg-slate-700 dark:text-slate-100 transition-all';
@@ -17,11 +18,11 @@ function setToggle(button, active) {
 }
 function euro(cents) {
   if (cents == null || !Number.isFinite(Number(cents))) return '—';
-  return new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR', minimumFractionDigits: 2 }).format(Number(cents) / 100);
+  return new Intl.NumberFormat(getUiLocale(), { style: 'currency', currency: 'EUR', minimumFractionDigits: 2 }).format(Number(cents) / 100);
 }
 function formatKWh(value) {
   if (!Number.isFinite(value)) return '—';
-  return `${new Intl.NumberFormat('nl-NL', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value)} kWh`;
+  return `${new Intl.NumberFormat(getUiLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value)} kWh`;
 }
 function setFinancialValue(element, cents) {
   if (!element) return;
@@ -75,15 +76,15 @@ function dateKeyAt(date, timeZone) {
 export function daySelectorLabel(dateKey, todayKey, timeZone) {
   const offset = dayDifference(dateKey, todayKey);
   const date = new Date(`${dateKey}T12:00:00Z`);
-  const shortParts = Object.fromEntries(new Intl.DateTimeFormat('nl-NL', {
+  const shortParts = Object.fromEntries(new Intl.DateTimeFormat(getUiLocale(), {
     timeZone, day: 'numeric', month: 'short',
   }).formatToParts(date).filter(part => part.type !== 'literal').map(part => [part.type, part.value]));
   const month = shortParts.month.replace(/\.$/, '');
   const shortDate = `${shortParts.day} ${month.charAt(0).toUpperCase()}${month.slice(1)}`;
-  if (offset === 0) return `Today ${shortDate}`;
-  if (offset === -1) return `Yesterday ${shortDate}`;
-  if (offset === 1) return `Tomorrow ${shortDate}`;
-  return new Intl.DateTimeFormat('nl-NL', {
+  if (offset === 0) return `${t('Today')} ${shortDate}`;
+  if (offset === -1) return `${t('Yesterday')} ${shortDate}`;
+  if (offset === 1) return `${t('Tomorrow')} ${shortDate}`;
+  return new Intl.DateTimeFormat(getUiLocale(), {
     timeZone, weekday: 'short', day: 'numeric', month: 'short', year: 'numeric',
   }).format(date);
 }
@@ -122,7 +123,7 @@ function mapRebalanceRangeToChartRows(range, rows, stepSize_m) {
 
 function formatTimeRange(range, timeZone) {
   if (!range) return null;
-  const format = timestamp => new Intl.DateTimeFormat('nl-NL', {
+  const format = timestamp => new Intl.DateTimeFormat(getUiLocale(), {
     timeZone, hour: '2-digit', minute: '2-digit',
   }).format(new Date(timestamp));
   return `${format(range.startMs)}–${format(range.endMs)}`;
@@ -236,11 +237,11 @@ export function initDayActuals(els) {
     const offset = dayDifference(payload.dateKey, todayKey);
     const selected = daySelectorLabel(payload.dateKey, todayKey, payload.timeZone);
     if (els.dayActualsPrev) {
-      els.dayActualsPrev.textContent = offset === 0 ? '← Yesterday' : offset === 1 ? '← Today' : '← Previous day';
+      els.dayActualsPrev.textContent = t(offset === 0 ? '← Yesterday' : offset === 1 ? '← Today' : '← Previous day');
       els.dayActualsPrev.hidden = Boolean(archiveRange.minDate && payload.dateKey <= archiveRange.minDate);
     }
     if (els.dayActualsNext) {
-      els.dayActualsNext.textContent = offset === 0 ? 'Tomorrow →' : 'Next day →';
+      els.dayActualsNext.textContent = t(offset === 0 ? 'Tomorrow →' : 'Next day →');
       els.dayActualsNext.hidden = payload.dateKey >= maxDateKey;
     }
     if (els.dayActualsDay) els.dayActualsDay.textContent = selected;
@@ -367,31 +368,31 @@ export function initDayActuals(els) {
     setNeutralFinancialValue(els.dayBatteryCosts, displayedTotals?.batteryCosts_cents);
     const date = payload.dateKey;
     const label = dayOffset === 0 ? 'Today' : dayOffset === -1 ? 'Yesterday' : dayOffset === 1 ? 'Tomorrow'
-      : new Intl.DateTimeFormat('nl-NL', { timeZone: payload.timeZone, weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
+      : new Intl.DateTimeFormat(getUiLocale(), { timeZone: payload.timeZone, weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
         .format(new Date(`${date}T12:00:00Z`));
-    const at = new Intl.DateTimeFormat('nl-NL', { timeZone: payload.timeZone, hour: '2-digit', minute: '2-digit' }).format(new Date(payload.observedAt));
+    const at = new Intl.DateTimeFormat(getUiLocale(), { timeZone: payload.timeZone, hour: '2-digit', minute: '2-digit' }).format(new Date(payload.observedAt));
     if (dayOffset > 0) {
       const rebalancingNote = dayRebalanceRange
-        ? ` Battery calibration/rebalancing planned ${formatTimeRange(dayRebalanceRange, payload.timeZone)}.`
+        ? ` ${t('Battery calibration/rebalancing planned')} ${formatTimeRange(dayRebalanceRange, payload.timeZone)}.`
         : '';
-      els.dayActualsStatus.textContent = plannedRowsForDay.length === 0
+      els.dayActualsStatus.textContent = t(plannedRowsForDay.length === 0
         ? `No planned power flows available for ${label.toLowerCase()} (${date}).${rebalancingNote}`
         : plannedTotals.complete
           ? `Planned power flows and daily costs for ${label.toLowerCase()} (${date}).${rebalancingNote}`
-          : `Partial plan for ${label.toLowerCase()} (${date}); daily totals appear when the plan covers the full day.${rebalancingNote}`;
+          : `Partial plan for ${label.toLowerCase()} (${date}); daily totals appear when the plan covers the full day.${rebalancingNote}`);
       return;
     }
     const quality = payload.quality;
     const gaps = [['grid', formatMinutes(quality.missingGridMs)], ['battery', formatMinutes(quality.missingBatteryMs)], ['PV', formatMinutes(quality.missingPvMs)], ['import price', formatMinutes(quality.missingImportPriceMs)], ['export price', formatMinutes(quality.missingExportPriceMs)]].filter(([, duration]) => duration).map(([name, duration]) => `${name}: ${duration}`);
-    const prefix = dayOffset < 0 ? `Actual power flows for ${label.toLowerCase()} (${date}).` : `Today (${date}): actual through ${at}, planned after Now.`;
+    const prefix = t(dayOffset < 0 ? `Actual power flows for ${label.toLowerCase()} (${date}).` : `Today (${date}): actual through ${at}, planned after Now.`);
     const planNote = dayOffset === 0 && observedAt < dayEnd
-      ? plannedRest.coverage === 1 ? ' Planned costs and revenue through midnight included.'
-        : plannedRest.coverage > 0 ? ` Planned costs and revenue included for ${Math.round(plannedRest.coverage * 100)}% of the remaining time.`
-          : ' No planned costs or revenue available for the remaining time yet.'
+      ? plannedRest.coverage === 1 ? t(' Planned costs and revenue through midnight included.')
+        : plannedRest.coverage > 0 ? t(` Planned costs and revenue included for ${Math.round(plannedRest.coverage * 100)}% of the remaining time.`)
+          : t(' No planned costs or revenue available for the remaining time yet.')
       : '';
     els.dayActualsStatus.textContent = dayOffset === 0
       ? `${prefix}${planNote}`
-      : gaps.length ? `${prefix} Partial data — ${gaps.join(', ')}.${planNote}` : `${prefix}${planNote}`;
+      : gaps.length ? t(`${prefix} Partial data — ${gaps.join(', ')}.${planNote}`) : `${prefix}${planNote}`;
   }
 
   async function refresh() {
@@ -405,7 +406,7 @@ export function initDayActuals(els) {
       plan = getPlan();
       if (nextPayload.dateKey === dateKeyAt(new Date(), nextPayload.timeZone)) todayPayload = nextPayload;
       render();
-    } catch (error) { els.dayActualsStatus.textContent = `Day actuals unavailable: ${error.message}`; }
+    } catch (error) { els.dayActualsStatus.textContent = t(`Day actuals unavailable: ${error.message}`); }
   }
   els.dailyGridCharges?.addEventListener("input", render);
   els.dailyGridCharges?.addEventListener("change", render);

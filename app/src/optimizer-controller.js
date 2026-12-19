@@ -1,15 +1,18 @@
-import { mountGuardBlockTooltip } from "./live-block-guard-tooltip.js";
+import { mountGuardBlockTooltip } from "./live-block-guard-tooltip.js?v=20261218-header-nl-copy-v2";
+import { getUiLocale, t } from "./i18n.js?v=20261218-header-nl-copy-v2";
 import {
   drawFlowsBarStackSigned,
   drawSocChart,
+  drawBatterySocChart,
+  drawEvSocChartTab,
   drawPricesStepLines,
   drawLoadPvGrouped,
-} from "./charts.js";
-import { renderTable } from "./table.js";
+} from "./charts.js?v=20261219-soc-chart-popup-v1";
+import { renderTable } from "./table.js?v=20261218-header-nl-copy-v2";
 import { debounce } from "./utils.js";
 import { saveConfig } from "./config-store.js";
 import { fetchLastPlan, requestRemoteSolve } from "./api/api.js";
-import { updateEvPanel, collectEvSettings, initEvPanelToggles, refreshEvSocChart } from "./ev-tab.js?v=20261216-ev-per-phase-v1";
+import { updateEvPanel, collectEvSettings, initEvPanelToggles, refreshEvSocChart } from "./ev-tab.js?v=20261218-header-nl-copy-v2";
 import {
   snapshotUI,
   updatePlanMeta,
@@ -18,7 +21,7 @@ import {
   updateSummaryUI,
   updatePlanCostsUI,
   setPlanStrategyCalculating,
-} from "./state.js?v=20261215-prices-vat-v1";
+} from "./state.js?v=20261218-header-nl-copy-v2";
 import { dailyGridEnergyTotals, localDateKey, resolvePlanView, storeViewRange, storeFlowsResolution } from "./plan-view.js";
 import {
   beginPlanRequest,
@@ -28,7 +31,7 @@ import {
   subscribePlan,
 } from "./plan-store.js";
 import { mountViewToggles, subscribeViewToggles } from "./view-toggles.js";
-import { getEvDisplayedSocPercent } from "./ev-settings.js?v=20261211-ev-fresh-pair-v1";
+import { getEvDisplayedSocPercent } from "./ev-settings.js?v=20261218-header-nl-copy-v2";
 import { renderNowPanel, startNowPanelTicker } from "./now-panel.js";
 import { displayPriceRows, displayPriceSummary, priceDisplayMultiplier } from "./price-display.js?v=20261215-prices-vat-v1";
 import { fetchLiveBlockGuardStatus, refreshLiveBlockGuard as requestLiveBlockGuardRefresh, updateLiveBlockGuardMonitorPlan } from "./api/api.js";
@@ -66,6 +69,8 @@ export function createOptimizerController({
     drawLoadPvGrouped,
     drawPricesStepLines,
     drawSocChart,
+    drawBatterySocChart,
+    drawEvSocChartTab,
     fetchLastPlan,
     renderTable,
     requestRemoteSolve,
@@ -81,14 +86,104 @@ export function createOptimizerController({
 
   const guardTooltip = mountGuardBlockTooltip(els.liveBlockGuardStatus);
   const viewToggles = mountViewToggles(els.optimizerViewToggles);
+  let latestBatterySoc = null;
+  let openSocChartKind = null;
+
+  function updateSocMeter(value, valueElement, meterElement, fillElement) {
+    if (!valueElement || !meterElement || !fillElement) return;
+    const numeric = Number(value);
+    const valid = value !== null && value !== undefined && Number.isFinite(numeric) && numeric >= 0 && numeric <= 100;
+    valueElement.textContent = valid ? `${Math.round(numeric)}%` : "—";
+    fillElement.style.width = valid ? `${numeric}%` : "0%";
+    if (valid) {
+      meterElement.setAttribute("aria-valuenow", String(Math.round(numeric)));
+      meterElement.setAttribute("aria-valuetext", `${Math.round(numeric)}%`);
+    } else {
+      meterElement.removeAttribute("aria-valuenow");
+      meterElement.removeAttribute("aria-valuetext");
+    }
+  }
+
+  function renderSocOverview(batterySoc = latestBatterySoc ?? getPlan().initialSoc_percent) {
+    updateSocMeter(batterySoc, els.socOverviewBatteryValue, els.socOverviewBatteryMeter, els.socOverviewBatteryFill);
+    updateSocMeter(getEvDisplayedSocPercent(els), els.socOverviewEvValue, els.socOverviewEvMeter, els.socOverviewEvFill);
+  }
+
+  function renderSocDialogChart(kind = openSocChartKind) {
+    if (!els.socChartDialogCanvas || !kind) return;
+    const planView = currentPlanView();
+    if (!planView.rows.length) return;
+    if (kind === "battery") {
+      deps.drawBatterySocChart(els.socChartDialogCanvas, planView.rows, getVizConfig().stepSize_m);
+      return;
+    }
+    deps.drawEvSocChartTab(els.socChartDialogCanvas, planView.rows, {
+      ...getEvSettings(),
+      currentSocPercent: getEvDisplayedSocPercent(els),
+    });
+  }
+
+  function openSocDialog(kind) {
+    if (!els.socChartDialog || !els.socChartDialogTitle) return;
+    openSocChartKind = kind;
+    updateSocDialogTitle(kind);
+    if (typeof els.socChartDialog.showModal === "function") {
+      if (!els.socChartDialog.open) els.socChartDialog.showModal();
+    } else {
+      els.socChartDialog.setAttribute("open", "");
+    }
+    renderSocDialogChart(kind);
+  }
+
+  function updateSocDialogTitle(kind = openSocChartKind) {
+    if (!els.socChartDialogTitle || !kind) return;
+    const dutch = document.documentElement.lang.toLowerCase().startsWith("nl");
+    els.socChartDialogTitle.textContent = kind === "battery"
+      ? (dutch ? "Batterij SoC" : "Battery SoC")
+      : "EV SoC";
+  }
+
+  function closeSocDialog() {
+    if (typeof els.socChartDialog?.close === "function" && els.socChartDialog.open) {
+      els.socChartDialog.close();
+    } else {
+      els.socChartDialog?.removeAttribute("open");
+    }
+    openSocChartKind = null;
+  }
+
+  els.socOverviewBatteryOpen?.addEventListener("click", () => openSocDialog("battery"));
+  els.socOverviewEvOpen?.addEventListener("click", () => openSocDialog("ev"));
+  els.socChartDialogClose?.addEventListener("click", closeSocDialog);
+  els.socChartDialog?.addEventListener("click", event => {
+    if (event.target === els.socChartDialog) closeSocDialog();
+  });
+  els.socChartDialog?.addEventListener("close", () => { openSocChartKind = null; });
+  window.addEventListener("optivolt:languagechange", () => {
+    if (openSocChartKind) updateSocDialogTitle(openSocChartKind);
+  });
+
+  async function refreshSocOverview() {
+    if (typeof deps.fetchStoredData !== "function") return;
+    try {
+      const data = await deps.fetchStoredData();
+      const rawCurrent = data?.soc?.value;
+      const current = Number(rawCurrent);
+      if (rawCurrent !== null && rawCurrent !== undefined && Number.isFinite(current) && current >= 0 && current <= 100) latestBatterySoc = current;
+      renderSocOverview();
+    } catch {
+      // Keep the last known reading visible when the data endpoint is briefly unavailable.
+    }
+  }
+
   if (els.showNetRevenue) {
     let enabled = false;
-    try { enabled = localStorage.getItem(NET_REVENUE_LINE_KEY) === "true"; } catch {}
+    try { enabled = localStorage.getItem(NET_REVENUE_LINE_KEY) === "true"; } catch { /* Storage can be unavailable in private mode. */ }
     setNetRevenueToggleState(els.showNetRevenue, enabled);
     els.showNetRevenue.addEventListener("click", () => {
       enabled = els.showNetRevenue.getAttribute("aria-pressed") !== "true";
       setNetRevenueToggleState(els.showNetRevenue, enabled);
-      try { localStorage.setItem(NET_REVENUE_LINE_KEY, String(enabled)); } catch {}
+      try { localStorage.setItem(NET_REVENUE_LINE_KEY, String(enabled)); } catch { /* Keep the current tab toggle state. */ }
       queuePersistSnapshot();
       renderVisuals();
     });
@@ -170,17 +265,17 @@ export function createOptimizerController({
       const rawStatus = typeof status.status === "string" ? status.status : "Status unavailable";
       const monitorStatus = rawStatus.replace(/^Monitor:\s*/, "").replace(/^Monitoring SoC;\s*/, "");
       const displayStatus = monitorMode
-        ? "Monitor only: " + (/^waiting for the (charging|discharging) target$/.test(monitorStatus)
-          ? "monitoring Victron DESS targets" : monitorStatus)
-        : rawStatus;
-      const soc = isPercent(status.soc_percent) ? " · Current SoC " + roundedPercent(status.soc_percent) : "";
+        ? `${t("Monitor only")}: ${t(/^waiting for the (charging|discharging) target$/.test(monitorStatus)
+          ? "monitoring Victron DESS targets" : monitorStatus)}`
+        : t(rawStatus);
+      const soc = isPercent(status.soc_percent) ? ` · ${t("Current SoC")} ` + roundedPercent(status.soc_percent) : "";
       const victronValue = isPercent(status.activeTarget_percent) ? status.activeTarget_percent : status.writtenTarget_percent;
-      const victronTarget = isPercent(victronValue) ? " · Victron SoC target " + roundedPercent(victronValue) : "";
-      const planTarget = isPercent(status.plannedTarget_percent) ? " · OptiVolt plan target " + roundedPercent(status.plannedTarget_percent) : "";
+      const victronTarget = isPercent(victronValue) ? ` · ${t("Victron SoC target")} ` + roundedPercent(victronValue) : "";
+      const planTarget = isPercent(status.plannedTarget_percent) ? ` · ${t("OptiVolt plan target")} ` + roundedPercent(status.plannedTarget_percent) : "";
       const proposal = monitorMode && isPercent(status.proposedTarget_percent)
-        ? " · OptiVolt would " + (status.direction === "discharge" ? "lower" : "raise")
+        ? ` · ${t("OptiVolt would")} ` + t(status.direction === "discharge" ? "lower" : "raise")
           + " target to " + roundedPercent(status.proposedTarget_percent) : "";
-      const reason = status.reason;
+      const reason = status.reason ? t(status.reason) : "";
       els.liveBlockGuardStatus.textContent = `${displayStatus}${soc}${victronTarget}${planTarget}${proposal}${reason ? ` — ${reason}` : ""}`;
     } catch {
       guardTooltip.update(null);
@@ -207,6 +302,9 @@ export function createOptimizerController({
   // table, Now panel, EV panel.
   function renderPlan(plan) {
     const { rows } = plan;
+    const planBatterySoc = Number(plan.initialSoc_percent);
+    if (Number.isFinite(planBatterySoc) && planBatterySoc >= 0 && planBatterySoc <= 100) latestBatterySoc = planBatterySoc;
+    renderSocOverview();
     const priceMultiplier = priceDisplayMultiplier(els.showPricesInclVat?.checked, els.vatPercent?.value);
 
     // Plan end is the last planned slot's start, not the boundary after it.
@@ -263,7 +361,7 @@ export function createOptimizerController({
     }
 
     const seq = beginPlanRequest();
-    setPlanStrategyCalculating(els, els.strategy?.value === "green" || els.strategy?.value === "winter");
+    setPlanStrategyCalculating(els, els.strategy?.value === "green" || els.strategy?.value === "winter" || els.strategy?.value === "self_sufficiency");
 
     if (els.status) {
       els.status.textContent = "Calculating…";
@@ -386,6 +484,7 @@ export function createOptimizerController({
 
   // Re-render charts + table from the stored plan (no solve).
   function renderVisuals() {
+    renderSocOverview();
     const planView = currentPlanView();
     const priceMultiplier = priceDisplayMultiplier(els.showPricesInclVat?.checked, els.vatPercent?.value);
     const displayRows = displayPriceRows(planView.rows, priceMultiplier);
@@ -411,6 +510,7 @@ export function createOptimizerController({
     deps.drawPricesStepLines(els.prices, displayRows, cfg.stepSize_m, getPlan().pricesKnownUntilMs);
     deps.drawLoadPvGrouped(els.loadpv, rows, cfg.stepSize_m);
     renderScheduleTable(planView);
+    if (openSocChartKind && els.socChartDialog?.open) renderSocDialogChart(openSocChartKind);
     return true;
   }
 
@@ -519,7 +619,7 @@ export function createOptimizerController({
 
   function formatPlanTime(timestampMs) {
     if (!Number.isFinite(timestampMs)) return "";
-    const time = new Intl.DateTimeFormat("en-GB", {
+    const time = new Intl.DateTimeFormat(getUiLocale(), {
       hour: "2-digit",
       minute: "2-digit",
       hourCycle: "h23",
@@ -564,6 +664,9 @@ export function createOptimizerController({
       const planView = currentPlanView();
       deps.drawSocChart(els.soc, planView.rows, cfg.stepSize_m, getEvSettings(), getEvDisplayedSocPercent(els));
       refreshEvSocChart(els);
+      renderSocOverview();
+      if (openSocChartKind === "ev" && els.socChartDialog?.open) renderSocDialogChart("ev");
     },
+    refreshSocOverview,
   };
 }

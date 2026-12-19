@@ -1,17 +1,18 @@
 import {
   createTooltipHandler, fmtKwh, getChartAnimations,
   ttHeader, ttRow, ttSection, ttDivider, ttPrices,
-} from '../chart-tooltip.js';
+} from '../chart-tooltip.js?v=20261219-soc-chart-popup-v1';
 import { SOLUTION_COLORS, dim, toRGBA } from './colors.js';
-import { buildTimeAxisFromTimestamps, dsBar, getBaseOptions, getChartTheme, renderChart } from './core.js';
+import { buildTimeAxisFromTimestamps, dsBar, getBaseOptions, getChartTheme, renderChart } from './core.js?v=20261218-header-nl-copy-v2';
 import { localDateKey } from '../plan-view.js';
 import { makeEvArrivalPlugin, makeEvAwayBandPlugin, makeEvDeparturePlugin, makeEvTargetPlugin } from './ev-annotations.js';
+import { getUiLocale, t } from '../i18n.js?v=20261219-soc-chart-popup-v1';
 import {
   BUY_PRICE_STRIP_TICK_PADDING,
   makeBuyPriceStripPlugin,
   makeNegativePriceInjectionPlugin,
   makeRebalancingPlugin,
-} from './overlays.js';
+} from './overlays.js?v=20261218-header-nl-copy-v2';
 
 const FLOWS_TOOLTIP_LABELS = {
   pv2l:  "Solar → Load",
@@ -25,6 +26,11 @@ const FLOWS_TOOLTIP_LABELS = {
   g2ev:  "Grid → EV",
   g2b:   "Grid → Battery",
 };
+
+const fmtPrice = value => new Intl.NumberFormat(getUiLocale(), {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+}).format(value);
 
 function makeFlowsTooltip(rows, flowSpecs, h, showNetRevenue = false, cumulativeNetEuro = []) {
   const W2kWh = (x) => (x || 0) * h / 1000;
@@ -43,32 +49,32 @@ function makeFlowsTooltip(rows, flowSpecs, h, showNetRevenue = false, cumulative
       let html = ttHeader(time, meta);
 
       if (posRows.length) {
-        html += ttSection("↑ Sources");
+        html += ttSection(t("↑ Sources"));
         for (const s of posRows) {
-          html += ttRow(s.color, FLOWS_TOOLTIP_LABELS[s.key] ?? s.label, `${fmtKwh(W2kWh(row[s.key]))} kWh`);
+          html += ttRow(s.color, t(FLOWS_TOOLTIP_LABELS[s.key] ?? s.label), `${fmtKwh(W2kWh(row[s.key]))} kWh`);
         }
       }
 
       if (posRows.length && negRows.length) html += ttDivider();
 
       if (negRows.length) {
-        html += ttSection("↓ Draws");
+        html += ttSection(t("↓ Draws"));
         for (const s of negRows) {
-          html += ttRow(s.color, FLOWS_TOOLTIP_LABELS[s.key] ?? s.label, `${fmtKwh(W2kWh(row[s.key]))} kWh`);
+          html += ttRow(s.color, t(FLOWS_TOOLTIP_LABELS[s.key] ?? s.label), `${fmtKwh(W2kWh(row[s.key]))} kWh`);
         }
       }
 
       if (showNetRevenue) {
         const netRevenueEuro = cumulativeNetEuro[idx] ?? 0;
         html += ttDivider();
-        html += ttRow(SOLUTION_COLORS.b2g, "Revenue", new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(netRevenueEuro));
+        html += ttRow(SOLUTION_COLORS.b2g, t("Revenue"), new Intl.NumberFormat(getUiLocale(), { style: "currency", currency: "EUR", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(netRevenueEuro));
       }
       html += ttDivider();
-      const buyPrice = Number.isFinite(row.ic) ? `${row.ic.toFixed(1)}¢` : '—';
-      const sellPrice = Number.isFinite(row.ec) ? `${row.ec.toFixed(1)}¢` : '—';
+      const buyPrice = Number.isFinite(row.ic) ? `${fmtPrice(row.ic)}¢` : '—';
+      const sellPrice = Number.isFinite(row.ec) ? `${fmtPrice(row.ec)}¢` : '—';
       html += ttPrices(buyPrice, sellPrice);
       if (row.dayActualsTooltip) {
-        const strategyName = (value) => ({ aggressive: 'Trade', green: 'Green', winter: 'Winter mode', mixed: 'Mixed during this hour' }[value] ?? 'Not recorded');
+        const strategyName = (value) => t(({ aggressive: 'Trade', green: 'Green', winter: 'Winter mode', self_sufficiency: 'Self-Sufficiency', mixed: 'Mixed during this hour' }[value] ?? 'Not recorded'));
         if (row.source === 'mixed') {
           html += ttRow('#94a3b8', 'Actual strategy', strategyName(row.actualStrategy));
           html += ttRow('#94a3b8', 'Planned strategy', strategyName(row.plannedStrategy));
@@ -99,7 +105,6 @@ function makeDailyGridTotalsPlugin(rows, totals) {
       const { ctx, chartArea, scales } = chart;
       if (!chartArea || !scales.x) return;
       const dark = document.documentElement.classList.contains('dark');
-      const theme = getChartTheme();
       const cardHeight = 38;
       const cardY = Math.max(2, chartArea.top - 42);
       const pixel = index => scales.x.getPixelForValue(index);
@@ -120,8 +125,9 @@ function makeDailyGridTotalsPlugin(rows, totals) {
         const compact = width < 88;
         const tiny = width < 52;
         const fontSize = tiny ? 7 : compact ? 8 : 9;
-        const importText = tiny ? `↓${item.importKWh.toFixed(1)}` : compact ? `↓ ${item.importKWh.toFixed(1)}` : `↓ Import ${item.importKWh.toFixed(1)} kWh`;
-        const exportText = tiny ? `↑${item.exportKWh.toFixed(1)}` : compact ? `↑ ${item.exportKWh.toFixed(1)}` : `↑ Export ${item.exportKWh.toFixed(1)} kWh`;
+        const formatKWh = value => new Intl.NumberFormat(getUiLocale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(value);
+        const importText = tiny ? `↓${formatKWh(item.importKWh)}` : compact ? `↓ ${formatKWh(item.importKWh)}` : `↓ ${t('Import')} ${formatKWh(item.importKWh)} kWh`;
+        const exportText = tiny ? `↑${formatKWh(item.exportKWh)}` : compact ? `↑ ${formatKWh(item.exportKWh)}` : `↑ ${t('Export')} ${formatKWh(item.exportKWh)} kWh`;
 
         ctx.beginPath();
         if (typeof ctx.roundRect === 'function') ctx.roundRect(x, cardY, width, cardHeight, 7);
@@ -315,10 +321,10 @@ export function drawFlowsBarStackSigned(canvas, rows, stepSize_m = 15, rebalance
         ctx.fillStyle = markerColor;
         ctx.font = '600 11px sans-serif';
         ctx.textAlign = 'right';
-        ctx.fillText('Now', x - 4, chartArea.top + 7);
+        ctx.fillText(t('Now'), x - 4, chartArea.top + 7);
         ctx.textAlign = 'left';
         const planX = Math.min(x + 6, chartArea.right - ctx.measureText('Plan').width);
-        ctx.fillText('Plan', planX, chartArea.top + 7);
+        ctx.fillText(t('Plan'), planX, chartArea.top + 7);
         ctx.restore();
       },
     });
@@ -361,7 +367,7 @@ export function drawFlowsBarStackSigned(canvas, rows, stepSize_m = 15, rebalance
             grid: { drawOnChartArea: false },
             ticks: {
               font: { size: axisTickFontSize },
-              callback: value => new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR", maximumFractionDigits: 0 }).format(value),
+              callback: value => new Intl.NumberFormat(getUiLocale(), { style: "currency", currency: "EUR", maximumFractionDigits: 0 }).format(value),
             },
           },
         } : {}),
@@ -488,6 +494,61 @@ export function drawSocChart(canvas, rows, _stepSize_m = 15, evSettings = null, 
   });
 }
 
+export function drawBatterySocChart(canvas, rows) {
+  if (!canvas || !Array.isArray(rows) || rows.length === 0) return;
+  const axis = buildTimeAxisFromTimestamps(rows.map(row => row.timestampMs));
+  const makeSocGradient = (context) => {
+    const { chart } = context;
+    const { ctx, chartArea } = chart;
+    if (!chartArea) return toRGBA(SOLUTION_COLORS.soc, 0.15);
+    const gradient = ctx.createLinearGradient(0, chartArea.top, 0, chartArea.bottom);
+    gradient.addColorStop(0, toRGBA(SOLUTION_COLORS.soc, 0.25));
+    gradient.addColorStop(1, toRGBA(SOLUTION_COLORS.soc, 0));
+    return gradient;
+  };
+
+  renderChart(canvas, {
+    type: "line",
+    data: {
+      labels: axis.labels,
+      datasets: [{
+        label: "Battery SoC (%)",
+        data: rows.map(row => row.soc_percent),
+        borderColor: SOLUTION_COLORS.soc,
+        backgroundColor: makeSocGradient,
+        fill: 'origin',
+        borderWidth: 2,
+        tension: 0.2,
+        pointRadius: 0,
+        hoverBorderColor: dim(SOLUTION_COLORS.soc),
+        clip: false,
+      }],
+    },
+    options: getBaseOptions({ ...axis, yTitle: "%" }, {
+      ...getChartAnimations('line', rows.length),
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          mode: "index",
+          intersect: false,
+          enabled: false,
+          external: createTooltipHandler({
+            renderContent: (_idx, tooltip) => {
+              const time = tooltip.title?.[0] ?? "";
+              const point = tooltip.dataPoints?.[0];
+              let html = ttHeader(time);
+              if (point) html += ttRow(SOLUTION_COLORS.soc, t("Battery SoC"), `${Math.round(point.raw)}%`);
+              return html;
+            },
+          }),
+          callbacks: { title: axis.tooltipTitleCb },
+        },
+      },
+      scales: { y: { min: 0, max: 100 } },
+    }),
+  });
+}
+
 function makePriceZeroLinePlugin() {
   return {
     id: 'priceZeroLine',
@@ -540,7 +601,7 @@ function makeForecastZonePlugin(boundaryIdx) {
       ctx.font = '600 10px system-ui, sans-serif';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'top';
-      ctx.fillText('forecast', xFrom + 6, chartArea.top + 4);
+      ctx.fillText(t('forecast'), xFrom + 6, chartArea.top + 4);
       ctx.restore();
     }
   };
@@ -603,7 +664,7 @@ export function drawPricesStepLines(canvas, rows, _stepSize_m = 15, pricesKnownU
               const isForecast = boundaryIdx >= 0 && idx >= boundaryIdx;
               let html = ttHeader(time, isForecast ? 'forecast' : '');
               for (const pt of (tooltip.dataPoints ?? [])) {
-                html += ttRow(pt.dataset.borderColor, pt.dataset.label, `${pt.raw.toFixed(1)} c€/kWh`);
+                html += ttRow(pt.dataset.borderColor, pt.dataset.label, `${fmtPrice(pt.raw)} c€/kWh`);
               }
               return html;
             },

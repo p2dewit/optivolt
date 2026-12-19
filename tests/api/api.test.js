@@ -192,6 +192,7 @@ describe('Integration: API', () => {
   });
 
   it('POST /calculate with writeToVictron calls MQTT service', async () => {
+    loadSettings.mockResolvedValue({ ...mockSettings, pushToVictronEnabled: true });
     const res = await request(app)
       .post('/calculate')
       .send({ writeToVictron: true });

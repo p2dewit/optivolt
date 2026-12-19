@@ -26,6 +26,21 @@ async function importStore() {
 }
 
 describe('settings-store validate-on-save', () => {
+  it('accepts and preserves Self-Sufficiency strategy and its independent MIP gap', async () => {
+    const { loadSettings, saveSettings } = await importStore();
+    await saveSettings({
+      ...defaultSettings,
+      strategy: 'self_sufficiency',
+      solverBenchmarkStrategy: 'self_sufficiency',
+      solverMipGapPercentByStrategy: { ...defaultSettings.solverMipGapPercentByStrategy, self_sufficiency: 1.25 },
+    });
+
+    const saved = await loadSettings();
+    expect(saved.strategy).toBe('self_sufficiency');
+    expect(saved.solverBenchmarkStrategy).toBe('self_sufficiency');
+    expect(saved.solverMipGapPercentByStrategy.self_sufficiency).toBe(1.25);
+  });
+
   it('refuses to write settings with an invalid numeric field', async () => {
     const { saveSettings, SettingsValidationError } = await importStore();
 
@@ -54,6 +69,17 @@ describe('settings-store validate-on-save', () => {
 
     await expect(readFile(path.join(tmpDir, 'settings.json'), 'utf8'))
       .rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('accepts a valid EpexPredictor IP address and rejects a URL or invalid address', async () => {
+    const { saveSettings } = await importStore();
+
+    await expect(saveSettings({ ...defaultSettings, epexPredictorIp: '203.0.113.17' }))
+      .resolves.toBeUndefined();
+    await expect(saveSettings({ ...defaultSettings, epexPredictorIp: 'http://203.0.113.17' }))
+      .rejects.toThrow('epexPredictorIp must be a valid IP address');
+    await expect(saveSettings({ ...defaultSettings, epexPredictorIp: 'not-an-ip' }))
+      .rejects.toThrow('epexPredictorIp must be a valid IP address');
   });
 
   it('clamps values before writing, without mutating the caller object', async () => {

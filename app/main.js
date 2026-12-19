@@ -1,27 +1,30 @@
-import { mountForecastAccuracyTooltip } from "./src/forecast-accuracy-tooltip.js";
-import { refreshVrmSettings, fetchForecastAccuracy } from "./src/api/api.js";
+import { initI18n } from "./src/i18n.js?v=20261219-soc-chart-popup-v1";
+import { mountForecastAccuracyTooltip } from "./src/forecast-accuracy-tooltip.js?v=20261218-header-nl-copy-v2";
+import { refreshVrmSettings, fetchForecastAccuracy, fetchStoredData } from "./src/api/api.js";
 import { loadInitialConfig } from "./src/config-store.js";
-import { initPredictionsTab, reloadStoredForecasts } from "./src/predictions.js";
+import { initPredictionsTab, reloadStoredForecasts } from "./src/predictions.js?v=20261218-persist-accuracy-v1";
 import {
   refreshEvSensorStates,
   wireEvSensorInputs,
-} from "./src/ev-settings.js?v=20261211-ev-fresh-pair-v1";
+} from "./src/ev-settings.js?v=20261218-header-nl-copy-v2";
 import { createEvScheduleController } from "./src/ev-schedule.js";
 import { mountChartPlaceholders } from "./src/chart-empty.js";
 import { initOptimizerQuickSettings } from "./src/optimizer-quick-settings.js";
-import { createOptimizerController } from "./src/optimizer-controller.js?v=20261216-ev-per-phase-v1";
+import { createOptimizerController } from "./src/optimizer-controller.js?v=20261219-soc-chart-title-v1";
 import {
   getElements,
   wireGlobalInputs,
   wireVrmSettingInput,
-} from "./src/ui-binding.js?v=20261215-prices-vat-v1";
+} from "./src/ui-binding.js?v=20261219-soc-chart-popup-v1";
 import {
   hydrateUI,
   updateTerminalCustomUI,
-} from "./src/state.js?v=20261215-prices-vat-v1";
-import { initDayActuals } from "./src/day-actuals.js?v=20261216-daily-grid-charges-v1";
+} from "./src/state.js?v=20261218-header-nl-copy-v2";
+import { initDayActuals } from "./src/day-actuals.js?v=20261218-header-nl-copy-v2";
 import { initVictronModeIndicator } from "./src/victron-mode.js";
 import { initSolverBenchmark } from "./src/solver-benchmark.js";
+
+initI18n();
 
 const accuracyTooltip = mountForecastAccuracyTooltip([
   document.getElementById("forecast-accuracy"),
@@ -47,8 +50,8 @@ async function refreshForecastAccuracy() {
           ? new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`))
           : null;
         worst.textContent = Number.isFinite(score?.worstDailyWapePercent)
-          ? `Worst day error: ${score.worstDailyWapePercent.toFixed(1)}%${dateLabel ? ` · ${dateLabel}` : ""}`
-          : "Worst day error: —";
+          ? `Max. error: ${score.worstDailyWapePercent.toFixed(1)}%${dateLabel ? ` · ${dateLabel}` : ""}`
+          : "Max. error: —";
       }
       element.dataset.days = String(score?.days || 0);
     };
@@ -85,6 +88,7 @@ const optimizer = createOptimizerController({
   // A solve prunes EV schedule entries whose event has happened, so the page
   // re-reads them before painting the plan they belong to.
   refreshEvEntries: () => evSchedule?.loadEntries(),
+  services: { fetchStoredData },
 });
 evSchedule = createEvScheduleController({
   els,
@@ -222,6 +226,8 @@ async function boot() {
   window.setInterval(() => {
     void refreshEvSensorStates(els, () => optimizer.refreshEvSocVisuals());
   }, 60_000);
+  void optimizer.refreshSocOverview();
+  window.setInterval(() => { void optimizer.refreshSocOverview(); }, 60_000);
 
   // Reveal the cards *before* the first solve. Cards are opacity:0 until
   // revealed, so revealing afterwards left the whole panel blank for the

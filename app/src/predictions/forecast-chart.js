@@ -5,8 +5,8 @@ import {
   updatePredictionAdjustment,
 } from '../api/api.js';
 import { escapeHtml, toDatetimeLocal } from '../utils.js';
-import { buildTimeAxisFromTimestamps, getBaseOptions, renderChart, toRGBA, SOLUTION_COLORS } from '../charts.js';
-import { createTooltipHandler, fmtKwh, getChartAnimations, ttHeader, ttRow } from '../chart-tooltip.js';
+import { buildTimeAxisFromTimestamps, getBaseOptions, renderChart, toRGBA, SOLUTION_COLORS } from '../charts.js?v=20261218-header-nl-copy-v2';
+import { createTooltipHandler, fmtKwh, getChartAnimations, ttHeader, ttRow } from '../chart-tooltip.js?v=20261218-header-nl-copy-v2';
 import {
   aggregateForecastKwh,
   buildForecastSelectionRange,
@@ -15,7 +15,7 @@ import {
 import {
   makeAdjustmentOverlayPlugin,
   makeForecastOriginalMarkersPlugin,
-} from '../charts/overlays.js';
+} from '../charts/overlays.js?v=20261218-header-nl-copy-v2';
 import { resolveFlowsResolution, resolveViewWindow } from '../plan-view.js';
 import { getPlan, subscribePlan } from '../plan-store.js';
 import { mountViewToggles, subscribeViewToggles } from '../view-toggles.js';

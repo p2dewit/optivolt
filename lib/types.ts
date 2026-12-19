@@ -3,7 +3,7 @@
  */
 
 export type TerminalSocValuation = 'zero' | 'min' | 'avg' | 'max' | 'custom';
-export type Strategy = 'aggressive' | 'green' | 'winter';
+export type Strategy = 'aggressive' | 'green' | 'winter' | 'self_sufficiency';
 
 
 /**

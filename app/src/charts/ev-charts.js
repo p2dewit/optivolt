@@ -1,11 +1,17 @@
 import {
   createTooltipHandler, getChartAnimations,
   ttHeader, ttRow, ttSection, ttDivider, ttPrices,
-} from '../chart-tooltip.js';
+} from '../chart-tooltip.js?v=20261218-header-nl-copy-v2';
 import { SOLUTION_COLORS, dim } from './colors.js';
-import { buildTimeAxisFromTimestamps, dsBar, getBaseOptions, getChartTheme, renderChart } from './core.js';
+import { buildTimeAxisFromTimestamps, dsBar, getBaseOptions, getChartTheme, renderChart } from './core.js?v=20261218-header-nl-copy-v2';
 import { makeEvArrivalPlugin, makeEvAwayBandPlugin, makeEvDeparturePlugin, makeEvTargetPlugin } from './ev-annotations.js';
 import { evCurrentPerPhase } from '../ev-current.js';
+import { getUiLocale, t } from '../i18n.js?v=20261218-header-nl-copy-v2';
+
+const fmtOneDecimal = value => new Intl.NumberFormat(getUiLocale(), {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+}).format(value);
 
 export function drawEvPowerChart(canvas, rows, _stepSize_m = 15, evSettings = {}, pricesKnownUntilMs = null) {
   const timestampsMs = rows.map(r => r.timestampMs);
@@ -57,13 +63,13 @@ export function drawEvPowerChart(canvas, rows, _stepSize_m = 15, evSettings = {}
 
       let html = ttHeader(time);
       if (sources.length) {
-        html += ttSection(`Charging — ${(evCurrentPerPhase(row.ev_charge_A) ?? 0).toFixed(1)} A per phase`);
+        html += ttSection(`${t('Charging')} — ${fmtOneDecimal(evCurrentPerPhase(row.ev_charge_A) ?? 0)} A ${t('per phase')}`);
         for (const s of sources) {
-          html += ttRow(s.color, s.label, `${toSourceAmps(row, s.key).toFixed(1)} A`);
+          html += ttRow(s.color, t(s.label), `${fmtOneDecimal(toSourceAmps(row, s.key))} A`);
         }
       }
       html += ttDivider();
-      html += ttPrices(`${(row.ic ?? 0).toFixed(1)}¢`);
+      html += ttPrices(`${fmtOneDecimal(row.ic ?? 0)}¢`);
       return html;
     },
   });
@@ -157,7 +163,7 @@ export function drawEvSocChartTab(canvas, rows, evSettings = {}) {
               const time = tooltip.title?.[0] ?? "";
               const pt = tooltip.dataPoints?.[0];
               let html = ttHeader(time);
-              if (pt) html += ttRow(SOLUTION_COLORS.ev_charge, "EV SoC", `${Math.round(pt.raw)}%`);
+              if (pt) html += ttRow(SOLUTION_COLORS.ev_charge, t("EV SoC"), `${Math.round(pt.raw)}%`);
               return html;
             },
           }),

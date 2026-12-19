@@ -1,4 +1,4 @@
-import { fmtHHMM } from './core.js';
+import { fmtHHMM } from './core.js?v=20261218-header-nl-copy-v2';
 import { rowIndexAtOrAfter } from '../utils.js';
 
 // Draw a dashed vertical line + time label at each of the given event times.

@@ -1,16 +1,28 @@
-import { describe, expect, it } from 'vitest';
-import { actualTotalsFromServer, addDailyGridCharge, dailyGridChargeCents, dayActualsTooltipPrices, daySelectorLabel, plannedDayTotals, plannedRangeTotals } from '../../app/src/day-actuals.js';
+// @vitest-environment jsdom
+import { beforeEach, describe, expect, it } from 'vitest';
+import { actualTotalsFromServer, addDailyGridCharge, dailyGridChargeCents, dayActualsTooltipPrices, daySelectorLabel, plannedDayTotals, plannedRangeTotals } from '../../app/src/day-actuals.js?v=20261218-header-nl-copy-v2';
+import { initI18n } from '../../app/src/i18n.js?v=20261218-header-nl-copy-v2';
 
 const HOUR = 60 * 60_000;
 
 describe('DAY ACTUALS date selector label', () => {
-  it('shows the day and month for today, yesterday, and tomorrow', () => {
-    expect(daySelectorLabel('2026-10-28', '2026-10-28', 'Europe/Amsterdam')).toBe('Today 28 Okt');
-    expect(daySelectorLabel('2026-10-27', '2026-10-28', 'Europe/Amsterdam')).toBe('Yesterday 27 Okt');
-    expect(daySelectorLabel('2026-10-29', '2026-10-28', 'Europe/Amsterdam')).toBe('Tomorrow 29 Okt');
+  beforeEach(() => {
+    localStorage.clear();
+    document.body.innerHTML = '<select id="app-language"><option value="en">English</option><option value="nl">Nederlands</option></select>';
+    initI18n();
   });
 
-  it('uses the full localized date for older days', () => {
+  it('shows the day and month for today, yesterday, and tomorrow', () => {
+    expect(daySelectorLabel('2026-10-28', '2026-10-28', 'Europe/Amsterdam')).toBe('Today 28 Oct');
+    expect(daySelectorLabel('2026-10-27', '2026-10-28', 'Europe/Amsterdam')).toBe('Yesterday 27 Oct');
+    expect(daySelectorLabel('2026-10-29', '2026-10-28', 'Europe/Amsterdam')).toBe('Tomorrow 29 Oct');
+  });
+
+  it('uses Dutch labels and date formatting when Dutch is selected', () => {
+    const selector = document.querySelector('#app-language');
+    selector.value = 'nl';
+    selector.dispatchEvent(new Event('change'));
+    expect(daySelectorLabel('2026-10-28', '2026-10-28', 'Europe/Amsterdam')).toBe('Vandaag 28 Okt');
     expect(daySelectorLabel('2026-10-20', '2026-10-28', 'Europe/Amsterdam')).toBe('di 20 okt 2026');
   });
 });

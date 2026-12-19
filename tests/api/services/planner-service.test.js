@@ -148,7 +148,9 @@ describe('computePlan — rebalance bookkeeping', () => {
     );
     // Data should be saved with startMs = null
     expect(saveData).toHaveBeenCalledWith(
-      expect.objectContaining({ rebalanceState: { startMs: null } })
+      expect.objectContaining({
+        rebalanceState: expect.objectContaining({ startMs: null, automatic: false, deadlineMs: null }),
+      })
     );
   });
 
@@ -251,7 +253,7 @@ describe('computePlan — inputs changed during the solve', () => {
   });
 
   it('refuses the hardware write and reports fresh inputs otherwise', async () => {
-    loadSettings.mockResolvedValue(baseSettings);
+    loadSettings.mockResolvedValue({ ...baseSettings, pushToVictronEnabled: true });
     loadData.mockResolvedValue({ ...baseData });
     solveHook.onSolve = () => bumpSolverInputsVersion();
 
@@ -329,27 +331,26 @@ describe('selectSolveOptions', () => {
   });
 
   it('keeps the tight gap for a single binary family, even on large horizons', () => {
-    expect(selectSolveOptions({ ...baseCfg(384), ev }).mip_rel_gap).toBe(0.005);
-    expect(selectSolveOptions({ ...baseCfg(384), rebalance: { holdSlots: 12, remainingSlots: 12, targetSoc_percent: 100 } }).mip_rel_gap).toBe(0.005);
+    expect(selectSolveOptions({ ...baseCfg(384), ev }).mip_rel_gap).toBe(0.02);
+    expect(selectSolveOptions({ ...baseCfg(384), rebalance: { holdSlots: 12, remainingSlots: 12, targetSoc_percent: 100 } }).mip_rel_gap).toBe(0.02);
   });
 
   it('loosens the gap only for EV × rebalance beyond 200 slots', () => {
     const combo = (slots) => selectSolveOptions({ ...baseCfg(slots), ev, rebalance: { holdSlots: 12, remainingSlots: 12, targetSoc_percent: 100 } });
-    expect(combo(200).mip_rel_gap).toBe(0.005); // boundary: 200 is still tight
-    expect(combo(201).mip_rel_gap).toBe(0.02);  // boundary: first loosened size
-    expect(combo(384)).toEqual({ mip_rel_gap: 0.02, mip_abs_gap: 0.01, time_limit: 30 });
+    expect(combo(200).mip_rel_gap).toBe(0.02);
+    expect(combo(201).mip_rel_gap).toBe(0.02);
+    expect(combo(384)).toEqual({ mip_rel_gap: 0.02, time_limit: 30 });
   });
 
   it('uses a 2% proven gap for Green MILPs beyond 200 slots', () => {
-    expect(selectSolveOptions({ ...baseCfg(200), strategy: 'green' })).toEqual({ time_limit: 30 });
+    expect(selectSolveOptions({ ...baseCfg(200), strategy: 'green' })).toEqual({ mip_rel_gap: 0.02, time_limit: 30 });
     expect(selectSolveOptions({ ...baseCfg(201), strategy: 'green' })).toEqual({
       mip_rel_gap: 0.02,
-      mip_abs_gap: 0.01,
       time_limit: 30,
     });
   });
 
   it('treats a completed rebalance (0 remaining slots) as no rebalance', () => {
-    expect(selectSolveOptions({ ...baseCfg(384), ev, rebalance: { holdSlots: 12, remainingSlots: 0, targetSoc_percent: 100 } }).mip_rel_gap).toBe(0.005);
+    expect(selectSolveOptions({ ...baseCfg(384), ev, rebalance: { holdSlots: 12, remainingSlots: 0, targetSoc_percent: 100 } }).mip_rel_gap).toBe(0.02);
   });
 });

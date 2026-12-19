@@ -74,6 +74,7 @@ export function buildLP({
   const chargeWhPerW = stepHours * (chargeEfficiency_percent / 100); // Wh gained in battery per W charged
   const dischargeWhPerW = stepHours / (dischargeEfficiency_percent / 100); // Wh lost from battery per W discharged
   const batteryCost_cents = 0.5 * batteryCost_cent_per_kWh * priceCoeff; // c€ cost per W throughput (charge+discharge)
+  const selfSufficiency = strategy === 'self_sufficiency';
   const idleDrain_Wh = idleDrain_W * stepHours; // Wh lost from battery per slot due to inverter idle consumption
   const chargeCurvePoints = chargePowerSocCurve_dcW
     .filter(point => Number.isFinite(point.soc_percent) && Number.isFinite(point.power_W))
@@ -232,19 +233,21 @@ export function buildLP({
   lines.push("Minimize");
   const objTerms = [" obj:"];
   for (let t = 0; t < T; t++) {
-    const importCoeff_cents = importPrice[t] * priceCoeff; // c€
+    // Self-Sufficiency minimizes imported energy (kWh), independent of price.
+    const importCoeff_cents = (selfSufficiency ? 1 : importPrice[t]) * priceCoeff; // c€
     const exportCoeff_cents = exportPrice[t] * priceCoeff; // c€
+    const effectiveBatteryCost_cents = selfSufficiency ? 0 : batteryCost_cents;
 
     // Aggregate coefficients for each variable
     const gridToLoadCoeff = importCoeff_cents;
-    const gridToBatteryCoeff = importCoeff_cents + batteryCost_cents; // import cost + battery cost
-    const pvToGridCoeff = -exportCoeff_cents + TIEBREAK.avoidExport;
+    const gridToBatteryCoeff = importCoeff_cents + effectiveBatteryCost_cents; // import cost + battery cost
+    const pvToGridCoeff = selfSufficiency ? 0 : -exportCoeff_cents + TIEBREAK.avoidExport;
     const pvCurtailCoeff = strategy === 'winter'
       ? (batteryCost_cent_per_kWh + 1) * priceCoeff + TIEBREAK.avoidExport
-      : 0;
-    const batteryToGridCoeff = -exportCoeff_cents + batteryCost_cents; // export revenue + battery cost
-    const batteryToLoadCoeff = batteryCost_cents; // battery cost
-    const pvToBatteryCoeff = batteryCost_cents + TIEBREAK.pvToLoad; // battery cost
+      : selfSufficiency ? TIEBREAK.avoidExport : 0;
+    const batteryToGridCoeff = selfSufficiency ? 0 : -exportCoeff_cents + batteryCost_cents; // export revenue + battery cost
+    const batteryToLoadCoeff = effectiveBatteryCost_cents; // battery cost
+    const pvToBatteryCoeff = effectiveBatteryCost_cents + TIEBREAK.pvToLoad; // battery cost
     const socShortfallCoeff = softMinSocPenalty_cents_per_Wh; // penalty for being below minSoc
 
     // Add each variable to the objective once with its final coefficient
@@ -254,12 +257,12 @@ export function buildLP({
     if (batteryToGridCoeff !== 0) objTerms.push(` + ${toNum(batteryToGridCoeff)} ${batteryToGrid(t)}`);
     if (batteryToLoadCoeff !== 0) objTerms.push(` + ${toNum(batteryToLoadCoeff)} ${batteryToLoad(t)}`);
     if (pvToBatteryCoeff !== 0) objTerms.push(` + ${toNum(pvToBatteryCoeff)} ${pvToBattery(t)}`);
-    if ((strategy === 'winter' || strategy === 'green') && pvCurtailCoeff !== 0) objTerms.push(` + ${toNum(pvCurtailCoeff)} ${pvCurtail(t)}`);
+    if ((strategy === 'winter' || strategy === 'green' || selfSufficiency) && pvCurtailCoeff !== 0) objTerms.push(` + ${toNum(pvCurtailCoeff)} ${pvCurtail(t)}`);
     if (evActive) {
       const gridToEvCoeff = importCoeff_cents + TIEBREAK.preferPvForEv;
       objTerms.push(` + ${toNum(gridToEvCoeff)} ${gridToEv(t)}`);
       objTerms.push(` + ${toNum(TIEBREAK.preferPvForEv + TIEBREAK.pvLoadOverEv)} ${pvToEv(t)}`);
-      if (batteryCost_cents !== 0) objTerms.push(` + ${toNum(batteryCost_cents)} ${batteryToEv(t)}`);
+      if (effectiveBatteryCost_cents !== 0) objTerms.push(` + ${toNum(effectiveBatteryCost_cents)} ${batteryToEv(t)}`);
       // Symmetry-breaking: escalating penalty prefers earlier charging when slots are cost-equivalent.
       objTerms.push(` + ${toNum(TIEBREAK.evOnPerSlot * (t + 1))} ${evOn(t)}`);
     }
@@ -267,7 +270,7 @@ export function buildLP({
   }
 
   // Terminal SOC valuation
-  if (terminalPrice_cents_per_Wh > 0) {
+  if (!selfSufficiency && terminalPrice_cents_per_Wh > 0) {
     objTerms.push(` - ${toNum(terminalPrice_cents_per_Wh)} ${soc(T - 1)}`);
   }
   // EV SoC valuation: the car drives away with whatever energy it holds at each departure, so
@@ -277,7 +280,7 @@ export function buildLP({
   // end. A reset-less successor (a trip return) continues the chain: energy charged before the
   // trip persists (minus the constant drop) into the later window's SoC, so valuing both window
   // ends would double-count it — only the chain's last window is valued.
-  if (evActive && evTerminalPrice_cents_per_Wh > 0) {
+  if (!selfSufficiency && evActive && evTerminalPrice_cents_per_Wh > 0) {
     for (let i = 0; i < evWindows.length; i++) {
       const next = evWindows[i + 1];
       const chainContinues = next != null && next.resetSoc_Wh == null;
@@ -309,7 +312,7 @@ export function buildLP({
   // PV split
   for (let t = 0; t < T; t++) {
     const pvEvTerm = evActive ? ` + ${pvToEv(t)}` : '';
-    const curtailTerm = strategy === 'winter' || strategy === 'green' ? ` + ${pvCurtail(t)}` : '';
+    const curtailTerm = strategy === 'winter' || strategy === 'green' || selfSufficiency ? ` + ${pvCurtail(t)}` : '';
     lines.push(` c_pv_split_${t}: ${pvToLoad(t)} + ${pvToBattery(t)} + ${pvToGrid(t)}${pvEvTerm}${curtailTerm} = ${pv_W[t]}`);
   }
 
@@ -530,7 +533,7 @@ export function buildLP({
 
     // PV splits; Winter and Green can curtail surplus that is not stored or exported.
     const availablePv_W = Math.max(0, pv_W[t]);
-    const pvUsedForLoad = strategy === 'green' ? Math.min(availablePv_W, Math.max(0, load_W[t])) : 0;
+    const pvUsedForLoad = strategy === 'green' || selfSufficiency ? Math.min(availablePv_W, Math.max(0, load_W[t])) : 0;
     lines.push(` ${toNum(pvUsedForLoad)} <= ${pvToLoad(t)} <= ${toNum(Math.min(Math.max(0, load_W[t]), availablePv_W))}`);
     lines.push(` 0 <= ${pvToBattery(t)} <= ${toNum(Math.min(availablePv_W, maxChargePower_W))}`);
     const pvExportLimit = strategy === 'winter'
@@ -539,14 +542,14 @@ export function buildLP({
         ? (exportPrice[t] >= greenPvExportPriceFloor(t) ? Math.min(availablePv_W, maxGridExport_W) : 0)
         : Math.min(availablePv_W, maxGridExport_W);
     lines.push(` 0 <= ${pvToGrid(t)} <= ${toNum(pvExportLimit)}`);
-    if (strategy === 'winter' || strategy === 'green') {
+    if (strategy === 'winter' || strategy === 'green' || selfSufficiency) {
       lines.push(` 0 <= ${pvCurtail(t)} <= ${toNum(Math.max(0, pv_W[t]))}`);
     }
 
     // Battery → load/grid (cannot exceed discharge or respective sinks)
     lines.push(` 0 <= ${batteryToLoad(t)} <= ${toNum(Math.min(maxDischargePower_W, load_W[t]))}`);
     const maxBatteryExportPower = Math.min(maxDischargePower_W, maxGridExport_W);
-    const batteryExportLimit = strategy === 'winter'
+    const batteryExportLimit = strategy === 'winter' || selfSufficiency
       ? 0
       : strategy === 'green'
         ? greenBatteryExportUpperBound(t)

@@ -67,7 +67,7 @@ export async function startSolverBenchmark(requestedStrategy?: Strategy): Promis
 
   const inputs = await getSolverInputs();
   const strategy = requestedStrategy ?? inputs.settings.solverBenchmarkStrategy;
-  const strategyLabel = strategy === 'aggressive' ? 'Trade' : strategy === 'winter' ? 'Winter mode' : 'Green';
+  const strategyLabel = getStrategyLabel(strategy);
   pruneJobs();
   const job: SolverBenchmarkJob = {
     id: randomUUID(), strategy, status: 'running', phase: 'preparing', completed: 0, total: null,
@@ -161,10 +161,19 @@ async function runBenchmark(job: SolverBenchmarkJob, inputs: Awaited<ReturnType<
     };
     if (!optimal.length) job.message = 'No configuration proved optimal within the solver time limit; the recommendation is the fastest feasible solution.';
   } else {
-    const strategyLabel = strategy === 'aggressive' ? 'Trade' : strategy === 'winter' ? 'Winter mode' : 'Green';
+    const strategyLabel = getStrategyLabel(strategy);
     job.message = `No configuration produced a valid ${strategyLabel} solution.`;
   }
   job.status = 'completed';
   job.phase = 'complete';
   job.current = null;
+}
+
+function getStrategyLabel(strategy: Strategy): string {
+  return ({
+    aggressive: 'Trade',
+    green: 'Green',
+    winter: 'Winter mode',
+    self_sufficiency: 'Self-Sufficiency',
+  })[strategy];
 }

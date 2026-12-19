@@ -53,6 +53,8 @@ export interface ForecastRunResult {
   /** Per-predictor contribution to the summed forecast, for display. */
   components: Array<{ label: string; forecast: ForecastSeries }>;
   recent: PredictionResult[];
+  /** Predictor coverage for the recent accuracy comparison. */
+  accuracyCoverage: { availableCount: number; totalCount: number };
   metrics: { mae: number; rmse: number; mape: number; n: number };
 }
 
@@ -214,7 +216,7 @@ export async function runForecast(config: PredictionRunConfig): Promise<Forecast
     const endMs = new Date(endIso).getTime();
     const nSlots = Math.round((endMs - startMs) / (15 * 60 * 1000));
     const forecast: ForecastSeries = { start: startIso, step: 15, values: Array(nSlots).fill(fixed_W) };
-    return { forecast, components: [], recent: [], metrics: noMetrics };
+    return { forecast, components: [], recent: [], accuracyCoverage: { availableCount: 0, totalCount: 0 }, metrics: noMetrics };
   }
 
   const includeRecent = config.includeRecent !== false;
@@ -307,6 +309,7 @@ export async function runForecast(config: PredictionRunConfig): Promise<Forecast
   // Recent accuracy: sum per slot across predictors, only where every predictor
   // has an entry; a null component makes the slot's sum null.
   let recent: PredictionResult[] = [];
+  let accuracyCoverage = { availableCount: 0, totalCount: sensorPredictors.length };
   if (includeRecent) {
     // Temperature anchors for the backtest are rebuilt per scored day with
     // the cutoff at that day's start — the same rolling information set the
@@ -316,31 +319,36 @@ export async function runForecast(config: PredictionRunConfig): Promise<Forecast
       const results = p.type === 'historical'
         ? predict(data, p, recentTargets)
         : predictTemperatureLoadRolling(summarizeTemperatureDays(data, p.sensor, effTemps), p, recentTargets, effTemps);
-      return new Map(results.map(r => [r.time, r]));
+      const comparable = results.filter(r => Number.isFinite(r.actual) && Number.isFinite(r.predicted));
+      return new Map(comparable.map(r => [r.time, r]));
     });
-    const times = [...recentMaps[0].keys()]
-      .filter(time => recentMaps.every(m => m.has(time)))
-      .sort((a, b) => a - b);
+    const availableMaps = recentMaps.filter(m => m.size > 0);
+    accuracyCoverage = { availableCount: availableMaps.length, totalCount: sensorPredictors.length };
+    // A configured predictor can have stale or incomplete HA history while
+    // other predictors still have valid actual/prediction pairs. Keep those
+    // available comparisons instead of requiring an exact all-predictor
+    // overlap, which can blank the whole accuracy chart for days.
+    const times = [...new Set(availableMaps.flatMap(m => [...m.keys()]))].sort((a, b) => a - b);
 
-    recent = times.map(time => {
-      const entries = recentMaps.map(m => m.get(time)!);
-      const sumOrNull = (values: Array<number | null>) =>
-        values.some(v => v == null) ? null : values.reduce((s: number, v) => s + v!, 0);
-      return {
+    recent = [];
+    for (const time of times) {
+      const entries = availableMaps.map(m => m.get(time)).filter((entry): entry is PredictionResult => !!entry);
+      if (entries.length === 0) continue;
+      recent.push({
         date: entries[0].date,
         time,
         hour: entries[0].hour,
-        actual: sumOrNull(entries.map(e => e.actual)),
-        predicted: sumOrNull(entries.map(e => e.predicted)),
-      };
-    });
+        actual: entries.reduce((sum, entry) => sum + entry.actual!, 0),
+        predicted: entries.reduce((sum, entry) => sum + entry.predicted!, 0),
+      });
+    }
   }
 
   const metrics = recent.length > 0
     ? computeErrorMetrics(recent, r => r.actual, r => r.predicted)
     : noMetrics;
 
-  return { forecast: forecastSeries, components, recent, metrics };
+  return { forecast: forecastSeries, components, recent, accuracyCoverage, metrics };
 }
 
 /**

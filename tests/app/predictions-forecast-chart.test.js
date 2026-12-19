@@ -10,7 +10,7 @@ vi.mock('../../app/src/api/api.js', () => ({
 
 // Chart.js is not available in jsdom; the drawn dataset is what these tests read.
 const renderChart = vi.fn();
-vi.mock('../../app/src/charts.js', () => ({
+vi.mock('../../app/src/charts.js?v=20261218-header-nl-copy-v2', () => ({
   SOLUTION_COLORS: { g2l: '#ef4444', pv2g: '#f59e0b' },
   buildTimeAxisFromTimestamps: (timestamps) => ({
     labels: timestamps.map(String),
