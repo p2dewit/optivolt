@@ -10,7 +10,7 @@ import {
 import { createEvScheduleController } from "./src/ev-schedule.js";
 import { mountChartPlaceholders } from "./src/chart-empty.js";
 import { initOptimizerQuickSettings } from "./src/optimizer-quick-settings.js";
-import { createOptimizerController } from "./src/optimizer-controller.js?v=20261219-soc-chart-title-v1";
+import { createOptimizerController } from "./src/optimizer-controller.js?v=20261219-soc-price-overlay-v1";
 import {
   getElements,
   wireGlobalInputs,

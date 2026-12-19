@@ -7,7 +7,7 @@ import {
   drawEvSocChartTab,
   drawPricesStepLines,
   drawLoadPvGrouped,
-} from "./charts.js?v=20261219-soc-chart-popup-v1";
+} from "./charts.js?v=20261219-soc-price-overlay-v1";
 import { renderTable } from "./table.js?v=20261218-header-nl-copy-v2";
 import { debounce } from "./utils.js";
 import { saveConfig } from "./config-store.js";
@@ -114,12 +114,19 @@ export function createOptimizerController({
     const planView = currentPlanView();
     if (!planView.rows.length) return;
     if (kind === "battery") {
-      deps.drawBatterySocChart(els.socChartDialogCanvas, planView.rows, getVizConfig().stepSize_m);
+      deps.drawBatterySocChart(
+        els.socChartDialogCanvas,
+        planView.rows,
+        getVizConfig().stepSize_m,
+        getPlan().pricesKnownUntilMs,
+      );
       return;
     }
     deps.drawEvSocChartTab(els.socChartDialogCanvas, planView.rows, {
       ...getEvSettings(),
       currentSocPercent: getEvDisplayedSocPercent(els),
+      includeEnergyPrices: true,
+      pricesKnownUntilMs: getPlan().pricesKnownUntilMs,
     });
   }
 

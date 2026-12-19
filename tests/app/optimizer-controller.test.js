@@ -130,7 +130,7 @@ describe('optimizer controller', () => {
     els.socOverviewBatteryOpen.click();
     expect(els.socChartDialogTitle.textContent).toBe('Batterij SoC');
     expect(els.socChartDialog.hasAttribute('open')).toBe(true);
-    expect(services.drawBatterySocChart).toHaveBeenCalledWith(els.socChartDialogCanvas, rows, 30);
+    expect(services.drawBatterySocChart).toHaveBeenCalledWith(els.socChartDialogCanvas, rows, 30, null);
     expect(services.drawEvSocChartTab).not.toHaveBeenCalled();
 
     els.socChartDialogClose.click();
@@ -141,7 +141,11 @@ describe('optimizer controller', () => {
     expect(services.drawEvSocChartTab).toHaveBeenCalledWith(
       els.socChartDialogCanvas,
       rows,
-      expect.objectContaining({ currentSocPercent: null }),
+      expect.objectContaining({
+        currentSocPercent: null,
+        includeEnergyPrices: true,
+        pricesKnownUntilMs: null,
+      }),
     );
     document.documentElement.lang = 'en';
   });

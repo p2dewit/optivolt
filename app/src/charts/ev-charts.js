@@ -3,7 +3,7 @@ import {
   ttHeader, ttRow, ttSection, ttDivider, ttPrices,
 } from '../chart-tooltip.js?v=20261218-header-nl-copy-v2';
 import { SOLUTION_COLORS, dim } from './colors.js';
-import { buildTimeAxisFromTimestamps, dsBar, getBaseOptions, getChartTheme, renderChart } from './core.js?v=20261218-header-nl-copy-v2';
+import { buildTimeAxisFromTimestamps, dsBar, getBaseOptions, getChartTheme, makeEnergyPriceOverlay, renderChart } from './core.js?v=20261218-header-nl-copy-v2';
 import { makeEvArrivalPlugin, makeEvAwayBandPlugin, makeEvDeparturePlugin, makeEvTargetPlugin } from './ev-annotations.js';
 import { evCurrentPerPhase } from '../ev-current.js';
 import { getUiLocale, t } from '../i18n.js?v=20261218-header-nl-copy-v2';
@@ -117,6 +117,10 @@ export function drawEvPowerChart(canvas, rows, _stepSize_m = 15, evSettings = {}
 export function drawEvSocChartTab(canvas, rows, evSettings = {}) {
   const timestampsMs = rows.map(r => r.timestampMs);
   const axis = buildTimeAxisFromTimestamps(timestampsMs);
+  const priceOverlay = evSettings?.includeEnergyPrices
+    ? makeEnergyPriceOverlay(rows, evSettings?.pricesKnownUntilMs)
+    : { datasets: [], plugins: [] };
+  const theme = getChartTheme();
   const currentEvSoc = Number(evSettings?.currentSocPercent);
   const hasCurrentEvSoc = Number.isFinite(currentEvSoc) && currentEvSoc >= 0 && currentEvSoc <= 100;
   const hasEvModel = rows.some(r => r.ev_soc_start_percent != null || (r.ev_soc_percent ?? 0) > 0);
@@ -138,22 +142,26 @@ export function drawEvSocChartTab(canvas, rows, evSettings = {}) {
     type: "line",
     data: {
       labels: axis.labels,
-      datasets: [{
-        label: "EV SoC (%)",
-        data: evSocData,
-        borderColor: SOLUTION_COLORS.ev_charge,
-        backgroundColor: SOLUTION_COLORS.ev_charge,
-        borderWidth: 2,
-        tension: 0.2,
-        pointRadius: 0,
-        hoverBorderColor: dim(SOLUTION_COLORS.ev_charge),
-        clip: false,
-      }]
+      datasets: [
+        {
+          label: "EV SoC (%)",
+          data: evSocData,
+          borderColor: SOLUTION_COLORS.ev_charge,
+          backgroundColor: SOLUTION_COLORS.ev_charge,
+          borderWidth: 2,
+          tension: 0.2,
+          pointRadius: 0,
+          hoverBorderColor: dim(SOLUTION_COLORS.ev_charge),
+          clip: false,
+          order: 2,
+        },
+        ...priceOverlay.datasets,
+      ],
     },
     options: getBaseOptions({ ...axis, yTitle: "%" }, {
       ...getChartAnimations('line', rows.length),
       plugins: {
-        legend: { display: false },
+        legend: { display: Boolean(evSettings?.includeEnergyPrices) },
         tooltip: {
           mode: "index",
           intersect: false,
@@ -161,9 +169,13 @@ export function drawEvSocChartTab(canvas, rows, evSettings = {}) {
           external: createTooltipHandler({
             renderContent: (_idx, tooltip) => {
               const time = tooltip.title?.[0] ?? "";
-              const pt = tooltip.dataPoints?.[0];
               let html = ttHeader(time);
-              if (pt) html += ttRow(SOLUTION_COLORS.ev_charge, t("EV SoC"), `${Math.round(pt.raw)}%`);
+              for (const point of (tooltip.dataPoints ?? [])) {
+                if (point.raw == null) continue;
+                const isPrice = point.dataset.yAxisID === "y2";
+                const value = isPrice ? `${fmtOneDecimal(point.raw)} c€/kWh` : `${Math.round(point.raw)}%`;
+                html += ttRow(point.dataset.borderColor, t(point.dataset.label), value);
+              }
               return html;
             },
           }),
@@ -171,8 +183,20 @@ export function drawEvSocChartTab(canvas, rows, evSettings = {}) {
         },
       },
       layout: { padding: { bottom: 0 } },
-      scales: { y: { min: 0, max: 100 } },
+      scales: {
+        y: { min: 0, max: 100 },
+        ...(evSettings?.includeEnergyPrices ? {
+          y2: {
+            type: "linear",
+            position: "right",
+            beginAtZero: false,
+            ticks: { color: theme.axisTickColor, callback: value => `${fmtOneDecimal(value)} c`, maxTicksLimit: 5 },
+            grid: { drawOnChartArea: false },
+            title: { display: true, text: "c€/kWh", color: theme.axisTickColor },
+          },
+        } : {}),
+      },
     }),
-    plugins,
+    plugins: [...plugins, ...priceOverlay.plugins],
   });
 }

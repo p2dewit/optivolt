@@ -3,7 +3,7 @@ import {
   ttHeader, ttRow, ttSection, ttDivider, ttPrices,
 } from '../chart-tooltip.js?v=20261219-soc-chart-popup-v1';
 import { SOLUTION_COLORS, dim, toRGBA } from './colors.js';
-import { buildTimeAxisFromTimestamps, dsBar, getBaseOptions, getChartTheme, renderChart } from './core.js?v=20261218-header-nl-copy-v2';
+import { buildTimeAxisFromTimestamps, dsBar, getBaseOptions, getChartTheme, makeEnergyPriceOverlay, renderChart } from './core.js?v=20261218-header-nl-copy-v2';
 import { localDateKey } from '../plan-view.js';
 import { makeEvArrivalPlugin, makeEvAwayBandPlugin, makeEvDeparturePlugin, makeEvTargetPlugin } from './ev-annotations.js';
 import { getUiLocale, t } from '../i18n.js?v=20261219-soc-chart-popup-v1';
@@ -494,9 +494,11 @@ export function drawSocChart(canvas, rows, _stepSize_m = 15, evSettings = null, 
   });
 }
 
-export function drawBatterySocChart(canvas, rows) {
+export function drawBatterySocChart(canvas, rows, _stepSize_m = 15, pricesKnownUntilMs = null) {
   if (!canvas || !Array.isArray(rows) || rows.length === 0) return;
   const axis = buildTimeAxisFromTimestamps(rows.map(row => row.timestampMs));
+  const priceOverlay = makeEnergyPriceOverlay(rows, pricesKnownUntilMs);
+  const theme = getChartTheme();
   const makeSocGradient = (context) => {
     const { chart } = context;
     const { ctx, chartArea } = chart;
@@ -511,23 +513,27 @@ export function drawBatterySocChart(canvas, rows) {
     type: "line",
     data: {
       labels: axis.labels,
-      datasets: [{
-        label: "Battery SoC (%)",
-        data: rows.map(row => row.soc_percent),
-        borderColor: SOLUTION_COLORS.soc,
-        backgroundColor: makeSocGradient,
-        fill: 'origin',
-        borderWidth: 2,
-        tension: 0.2,
-        pointRadius: 0,
-        hoverBorderColor: dim(SOLUTION_COLORS.soc),
-        clip: false,
-      }],
+      datasets: [
+        {
+          label: "Battery SoC (%)",
+          data: rows.map(row => row.soc_percent),
+          borderColor: SOLUTION_COLORS.soc,
+          backgroundColor: makeSocGradient,
+          fill: 'origin',
+          borderWidth: 2,
+          tension: 0.2,
+          pointRadius: 0,
+          hoverBorderColor: dim(SOLUTION_COLORS.soc),
+          clip: false,
+          order: 2,
+        },
+        ...priceOverlay.datasets,
+      ],
     },
     options: getBaseOptions({ ...axis, yTitle: "%" }, {
       ...getChartAnimations('line', rows.length),
       plugins: {
-        legend: { display: false },
+        legend: { display: true },
         tooltip: {
           mode: "index",
           intersect: false,
@@ -535,17 +541,32 @@ export function drawBatterySocChart(canvas, rows) {
           external: createTooltipHandler({
             renderContent: (_idx, tooltip) => {
               const time = tooltip.title?.[0] ?? "";
-              const point = tooltip.dataPoints?.[0];
               let html = ttHeader(time);
-              if (point) html += ttRow(SOLUTION_COLORS.soc, t("Battery SoC"), `${Math.round(point.raw)}%`);
+              for (const point of (tooltip.dataPoints ?? [])) {
+                if (point.raw == null) continue;
+                const isPrice = point.dataset.yAxisID === "y2";
+                const value = isPrice ? `${fmtPrice(point.raw)} c€/kWh` : `${Math.round(point.raw)}%`;
+                html += ttRow(point.dataset.borderColor, t(point.dataset.label), value);
+              }
               return html;
             },
           }),
           callbacks: { title: axis.tooltipTitleCb },
         },
       },
-      scales: { y: { min: 0, max: 100 } },
+      scales: {
+        y: { min: 0, max: 100 },
+        y2: {
+          type: "linear",
+          position: "right",
+          beginAtZero: false,
+          ticks: { color: theme.axisTickColor, callback: value => `${fmtPrice(value)} c`, maxTicksLimit: 5 },
+          grid: { drawOnChartArea: false },
+          title: { display: true, text: "c€/kWh", color: theme.axisTickColor },
+        },
+      },
     }),
+    plugins: priceOverlay.plugins,
   });
 }
 

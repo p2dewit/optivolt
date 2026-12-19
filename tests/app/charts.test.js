@@ -1,5 +1,103 @@
-import { describe, expect, it } from 'vitest';
-import { aggregateLoadPvBuckets, getPriceStripColor } from '../../app/src/charts.js';
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  aggregateLoadPvBuckets,
+  drawBatterySocChart,
+  drawEvSocChartTab,
+  getPriceStripColor,
+  makeEnergyPriceOverlay,
+} from '../../app/src/charts.js';
+
+describe('makeEnergyPriceOverlay', () => {
+  it('plots both prices on the secondary axis and marks forecast prices', () => {
+    const start = Date.parse('2099-01-01T10:00:00.000Z');
+    const rows = [
+      { timestampMs: start, ic: 12.34567, ec: 10.12345 },
+      { timestampMs: start + 15 * 60_000, ic: 20.25, ec: 18.75 },
+      { timestampMs: start + 30 * 60_000, ic: 30.5, ec: 28.5 },
+    ];
+    const overlay = makeEnergyPriceOverlay(rows, start + 15 * 60_000);
+
+    expect(overlay.datasets.map(dataset => dataset.label)).toEqual(['Buy price', 'Sell price']);
+    expect(overlay.datasets.map(dataset => dataset.data)).toEqual([
+      [12.34567, 20.25, 30.5],
+      [10.12345, 18.75, 28.5],
+    ]);
+    expect(overlay.datasets.every(dataset => dataset.yAxisID === 'y2' && dataset.stepped)).toBe(true);
+    expect(overlay.datasets[0].segment.borderDash({ p0DataIndex: 0 })).toBeUndefined();
+    expect(overlay.datasets[0].segment.borderDash({ p0DataIndex: 1 })).toEqual([4, 3]);
+    expect(overlay.plugins).toHaveLength(1);
+  });
+
+  it('preserves gaps for missing prices and omits the forecast marker without a boundary', () => {
+    const overlay = makeEnergyPriceOverlay([
+      { timestampMs: 1, ic: null, ec: 8.5 },
+      { timestampMs: 2, ic: 9.5 },
+    ]);
+
+    expect(overlay.datasets[0].data).toEqual([null, 9.5]);
+    expect(overlay.datasets[1].data).toEqual([8.5, null]);
+    expect(overlay.datasets[0].segment).toBeUndefined();
+    expect(overlay.plugins).toHaveLength(0);
+  });
+});
+
+describe('SoC popup chart price overlays', () => {
+  const rows = [
+    { timestampMs: 1_800_000_000_000, soc_percent: 70, ev_soc_percent: 40, ic: 12.5, ec: 10.25 },
+    { timestampMs: 1_800_000_900_000, soc_percent: 72, ev_soc_percent: 41, ic: 20.5, ec: 18.25 },
+  ];
+
+  beforeEach(() => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({});
+    vi.stubGlobal('Chart', class ChartStub {
+      constructor(_context, config) { this.config = config; }
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('adds buy and sell price lines to the battery SoC popup on a separate scale', () => {
+    const canvas = document.createElement('canvas');
+    document.body.append(canvas);
+    drawBatterySocChart(canvas, rows, 15, rows[1].timestampMs);
+
+    const chart = canvas._chart;
+    expect(chart.config.data.datasets.map(dataset => dataset.label)).toEqual([
+      'Battery SoC (%)', 'Buy price', 'Sell price',
+    ]);
+    expect(chart.config.options.scales.y2.title.text).toBe('c€/kWh');
+    expect(chart.config.options.plugins.legend.display).toBe(true);
+    expect(chart.config.plugins).toHaveLength(1);
+    canvas.remove();
+  });
+
+  it('adds prices to the EV popup only when requested', () => {
+    const popupCanvas = document.createElement('canvas');
+    document.body.append(popupCanvas);
+    drawEvSocChartTab(popupCanvas, rows, {
+      currentSocPercent: 40,
+      includeEnergyPrices: true,
+      pricesKnownUntilMs: rows[1].timestampMs,
+    });
+    expect(popupCanvas._chart.config.data.datasets.map(dataset => dataset.label)).toEqual([
+      'EV SoC (%)', 'Buy price', 'Sell price',
+    ]);
+    expect(popupCanvas._chart.config.options.scales.y2.title.text).toBe('c€/kWh');
+    expect(popupCanvas._chart.config.options.plugins.legend.display).toBe(true);
+    popupCanvas.remove();
+
+    const evTabCanvas = document.createElement('canvas');
+    document.body.append(evTabCanvas);
+    drawEvSocChartTab(evTabCanvas, rows, { currentSocPercent: 40 });
+    expect(evTabCanvas._chart.config.data.datasets.map(dataset => dataset.label)).toEqual(['EV SoC (%)']);
+    expect(evTabCanvas._chart.config.options.scales.y2).toBeUndefined();
+    evTabCanvas.remove();
+  });
+});
 
 describe('getPriceStripColor', () => {
   it('uses a flat blue when the buy price is negative (paid to consume)', () => {

@@ -1,6 +1,6 @@
 /* global Chart */
 import { dim } from './colors.js';
-import { getUiLocale } from '../i18n.js?v=20261218-header-nl-copy-v2';
+import { getUiLocale, t } from '../i18n.js?v=20261218-header-nl-copy-v2';
 
 export function fmtHHMM(dt) {
   const HH = String(dt.getHours()).padStart(2, "0");
@@ -69,6 +69,74 @@ export function buildTimeAxisFromTimestamps(timestampsMs) {
       if (isLabeledHour(dt) && isFullMinute(dt)) return minorGridColor;
       return "transparent";
     }
+  };
+}
+
+export function makeEnergyPriceOverlay(rows, pricesKnownUntilMs = null) {
+  const timestampsMs = rows.map(row => row.timestampMs);
+  const boundaryIdx = pricesKnownUntilMs != null
+    ? timestampsMs.findIndex(ms => ms >= pricesKnownUntilMs)
+    : -1;
+  const shared = {
+    type: "line",
+    yAxisID: "y2",
+    backgroundColor: "transparent",
+    borderWidth: 1.75,
+    stepped: true,
+    pointRadius: 0,
+    pointHitRadius: 8,
+    clip: false,
+    ...(boundaryIdx >= 0 ? {
+      segment: {
+        borderDash: context => (context.p0DataIndex >= boundaryIdx ? [4, 3] : undefined),
+      },
+    } : {}),
+  };
+  const datasets = [
+    {
+      label: "Buy price",
+      data: rows.map(row => Number.isFinite(row.ic) ? row.ic : null),
+      borderColor: "#ef4444",
+      ...shared,
+    },
+    {
+      label: "Sell price",
+      data: rows.map(row => Number.isFinite(row.ec) ? row.ec : null),
+      borderColor: "#22c55e",
+      ...shared,
+    },
+  ];
+  const plugins = boundaryIdx >= 0 ? [makePriceForecastZonePlugin(boundaryIdx)] : [];
+  return { datasets, plugins };
+}
+
+function makePriceForecastZonePlugin(boundaryIdx) {
+  return {
+    id: "socPriceForecastZone",
+    beforeDatasetsDraw(chart) {
+      const { ctx, chartArea, scales } = chart;
+      if (!chartArea) return;
+      const xFrom = Math.max(chartArea.left, scales.x.getPixelForValue(boundaryIdx));
+      if (xFrom >= chartArea.right) return;
+
+      ctx.save();
+      ctx.fillStyle = "rgba(148, 163, 184, 0.08)";
+      ctx.fillRect(xFrom, chartArea.top, chartArea.right - xFrom, chartArea.bottom - chartArea.top);
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.5)";
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(xFrom, chartArea.top);
+      ctx.lineTo(xFrom, chartArea.bottom);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = getChartTheme().axisTickColor;
+      ctx.font = "600 10px system-ui, sans-serif";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "top";
+      ctx.fillText(t("forecast"), xFrom + 6, chartArea.top + 4);
+      ctx.restore();
+    },
   };
 }
 

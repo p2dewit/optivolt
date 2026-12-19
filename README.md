@@ -18,9 +18,9 @@ The Settings tab's **SOLVER** section lets you turn multi-threading on or off an
 
 The **Optimizer** tab is the main overview for planning and operating the home battery. It brings the selected strategy, measured energy flows, the optimized schedule, run controls, and supporting charts together on one page.
 
-![OptiVolt Optimizer tab overview in dark mode, showing State of Charge, Strategy, Day Actuals, Optimized Plan, settings, charts, and schedule table](docs/images/optimizer-tab-overview.png)
+![Current production view of the OptiVolt Optimizer tab in dark mode, showing the enlarged State of Charge tiles, Strategy choices, and Day Actuals chart](docs/images/optimizer-tab-overview.png)
 
-*Overview of the OptiVolt v3.2 optimizer tab in dark mode.*
+*Current production overview of the OptiVolt v3.2 optimizer tab in dark mode.*
 
 ### Strategy and power-flow plans
 
