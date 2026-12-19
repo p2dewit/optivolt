@@ -1375,11 +1375,11 @@ body {
 @media (max-width: 640px) {
   .soc-chart-dialog {
     width: calc(100vw - 1rem);
-    max-height: 92vh;
+    max-height: 46vh;
     border-radius: 0.9rem;
   }
 
-  .soc-chart-dialog-chart { height: min(68vh, 34rem); min-height: 16rem; }
+  .soc-chart-dialog-chart { height: min(34vh, 17rem); min-height: 0; }
 
   .strategy-confirm-dialog {
     width: calc(100vw - 1.25rem);
